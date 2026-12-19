@@ -1,0 +1,67 @@
+name: Publish verified Mac installers
+on:
+  push:
+    branches: [build/macos-v1.0.2]
+    paths: ['.github/workflows/publish-mac.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'cncfeso/video-downloader'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '50503513555'
+      BUILD_SHA: 'bcced0c4d2fb2990796c60109dc9c9bccd1f001a'
+    steps:
+      - name: Confirm successful checks and download the exact build artifacts
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" > run.json
+          jq -e --arg sha "$BUILD_SHA" '.conclusion == "success" and .head_sha == $sha and .head_branch == "build/macos-v1.0.2" and .path == ".github/workflows/macos.yml"' run.json >/dev/null
+          mkdir release
+          for arch in arm64 x64; do
+            gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n "mac-$arch" -D "pkg-$arch"
+            (cd "pkg-$arch" && sha256sum -c "SHA256-$arch.txt")
+            cp "pkg-$arch/VideoDownloader-1.0.2-mac-$arch.dmg" "pkg-$arch/CorrespondingSource-1.0.2-mac-$arch.zip" release/
+          done
+          cat > expected.sha256 <<'DIGESTS'
+          c861fcf75eb4f2a3f81e433c7c599d82886adb6c1df87c60a5aefeacb673475b  CorrespondingSource-1.0.2-mac-arm64.zip
+          b9821b92363feb7e0cd45e05f92458c20b408dc6998e4bbe21424fb1f38e2e58  VideoDownloader-1.0.2-mac-arm64.dmg
+          ec21d735f4aef944d4e0d164bc9b85f18bdbeb07d86fe9da778ad6d381965ffc  CorrespondingSource-1.0.2-mac-x64.zip
+          cc23021498ed03ac9832647bd8e77406f48e8bc322128a1d1ab4e31fd15b84b9  VideoDownloader-1.0.2-mac-x64.dmg
+          DIGESTS
+          (cd release && sha256sum -c ../expected.sha256)
+          gh api "repos/$GITHUB_REPOSITORY/contents/README.md?ref=$GITHUB_SHA" --jq .content | base64 --decode > release/VideoDownloader-1.0.2-Manual.md
+          test -s release/VideoDownloader-1.0.2-Manual.md
+          (cd release && sha256sum *.dmg *.zip *.md > SHA256SUMS.txt)
+      - name: Publish a separate release and keep the Windows release unchanged
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## 选择你的 Mac 版本
+          
+          在苹果菜单  →「关于本机」查看芯片或处理器。需要 macOS 13 或更新版本。
+          
+          | 设备 | 下载 |
+          | --- | --- |
+          | Apple 芯片 Mac（M 系列） | [下载 arm64 安装包](https://github.com/cncfeso/video-downloader/releases/download/v1.0.2-mac/VideoDownloader-1.0.2-mac-arm64.dmg) |
+          | Intel 处理器 Mac | [下载 x64 安装包](https://github.com/cncfeso/video-downloader/releases/download/v1.0.2-mac/VideoDownloader-1.0.2-mac-x64.dmg) |
+          
+          双击 DMG，将「视频下载器」拖到「应用程序」，然后从访达中打开。支持粘贴抖音、哔哩哔哩、小红书和微信视频号的分享文案，预览和选择清晰度。视频号登录需要微信扫码。
+          
+          **首次打开**　此版本采用本地临时签名，未经 Apple Developer ID 签名及公证。请核对来源和下方 SHA-256 校验值。如遇开发者验证提示，请参阅 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
+          
+          [使用手册](https://github.com/cncfeso/video-downloader/blob/v1.0.2-mac/README.md) · [下载 Markdown 手册](https://github.com/cncfeso/video-downloader/releases/download/v1.0.2-mac/VideoDownloader-1.0.2-Manual.md) · [Windows 版](https://github.com/cncfeso/video-downloader/releases/tag/v1.0.2)
+          
+          ### 验证与源码
+          
+          两种架构均在 macOS 15 上验证了 DMG 挂载、应用启动、引擎初始化、H.264 和 AAC 媒体处理，以及本地测试视频的下载和完整性。各平台的访问权限和可选清晰度仍取决于作品及登录状态。
+          
+          原始项目为 Galaxy Downloader 0.8.0，修改后的应用按 AGPL-3.0-only 分发。完整源码、构建脚本和许可请下载对应架构的 `CorrespondingSource-1.0.2-mac-*.zip`。GitHub 自动生成的 Source code 仅包含构建分支文件。
+          NOTES
+          printf '\n\n[构建和验证记录](https://github.com/%s/actions/runs/%s)\n\n### SHA-256\n\n' "$GITHUB_REPOSITORY" "$BUILD_RUN" >> notes.md
+          sed 's/^/    /' release/SHA256SUMS.txt >> notes.md
+          gh release create v1.0.2-mac -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title '视频下载器 v1.0.2（macOS · Apple 芯片与 Intel）' --notes-file notes.md release/*
