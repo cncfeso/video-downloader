@@ -1,0 +1,172 @@
+name: Verify exact 1.1.0 downloads through the installed UI
+on:
+  push:
+    branches: ['release/v1.1.0']
+    paths: ['.github/workflows/publish-checks.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    name: Download, compare and reopen on ${{ matrix.id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, id: win-x64 }
+          - { os: macos-15, id: mac-arm64 }
+          - { os: macos-15-intel, id: mac-x64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.id }}
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50508457158'
+          name: checked-${{ matrix.id }}
+          path: packages
+      - name: Verify the selected installer checksum
+        run: |
+          npm install --ignore-scripts --no-fund --no-audit @playwright/test@1.63.0
+          cd packages
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs'
+          import { createHash } from 'node:crypto'
+          import assert from 'node:assert/strict'
+          const expected = {"mac-arm64":["VideoDownloader-1.1.0-mac-arm64.dmg","2e6ac5e89078a74b4dbfee8872127e8cbaf3929e5f0bd001b5b77251d6a33b85"],"win-x64":["VideoDownloader-1.1.0-win-x64.exe","51ba0e494daa79a233c1cf31ea27401aba5b291093d30ab297fc4e7351d935a2"],"mac-x64":["VideoDownloader-1.1.0-mac-x64.dmg","9e82f525818e94a33996df46d1a0ee6aed6c550915dcade512fe2e858fff09e9"]}
+          const [name, sha] = expected[process.env.TARGET]
+          assert.equal(createHash('sha256').update(readFileSync(name)).digest('hex'), sha)
+          JS
+      - name: Install the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Get-Item -LiteralPath packages/VideoDownloader-1.1.0-win-x64.exe
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Installer failed with $($p.ExitCode)" }
+      - name: Mount and copy the actual Mac application
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "安装 测试" volume
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$PWD/volume" packages/*.dmg
+          ditto "volume/视频下载器.app" "安装 测试/视频下载器.app"
+          hdiutil detach "$PWD/volume"
+          codesign --verify --deep --strict "安装 测试/视频下载器.app"
+      - name: Run the isolated download and restart check
+        run: |
+          node --input-type=module <<'JS'
+          import { _electron } from '@playwright/test'
+          import { resolve, join } from 'node:path'
+          import { createServer } from 'node:http'
+          import { execFileSync } from 'node:child_process'
+          import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+          import { createHash } from 'node:crypto'
+          import assert from 'node:assert/strict'
+          const windows = process.platform === 'win32'
+          const bundle = windows
+            ? resolve(process.env.LOCALAPPDATA, 'Programs/share-video-downloader')
+            : resolve('安装 测试/视频下载器.app/Contents')
+          const executablePath = join(bundle, windows ? '视频下载器.exe' : 'MacOS/视频下载器')
+          const ffmpeg = join(bundle, windows ? 'resources/engine/ffmpeg.exe' : 'Resources/engine/ffmpeg')
+          const folder = resolve('sample')
+          mkdirSync(folder, { recursive: true })
+          const run = (...args) => execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args],
+            { cwd: folder, windowsHide: true, encoding: 'utf8', timeout: 60000 })
+          run('-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100',
+            '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-g', '24', '-c:a', 'aac',
+            '-f', 'hls', '-hls_time', '1', '-hls_list_size', '0', '-hls_playlist_type', 'vod', 'track.m3u8')
+          writeFileSync(join(folder, 'test.m3u8'), '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=550000,RESOLUTION=320x180,CODECS="avc1.42c01e,mp4a.40.2"\ntrack.m3u8\n')
+          const digest = f => createHash('sha256').update(readFileSync(f)).digest('hex')
+          const decoded = (f, stream) => run('-i', f, '-map', stream, '-f', 'hash', '-hash', 'sha256', '-').trim()
+          const server = createServer((req, res) => {
+            const f = req.url.slice(1)
+            if (!/^(?:test|track)\.m3u8$|^track[0-9]+\.ts$/.test(f) || !existsSync(join(folder, f))) {
+              res.writeHead(404); res.end(); return
+            }
+            const body = readFileSync(join(folder, f))
+            res.writeHead(200, { 'Content-Type': f.endsWith('.ts') ? 'video/mp2t' : 'application/vnd.apple.mpegurl', 'Content-Length': body.length })
+            res.end(body)
+          })
+          await new Promise(done => server.listen(0, '127.0.0.1', done))
+          const url = 'http://127.0.0.1:' + server.address().port + '/test.m3u8'
+          const launch = () => _electron.launch({ executablePath, args: [], timeout: 65000,
+            env: { ...process.env, NO_PROXY: 'localhost,127.0.0.1', no_proxy: 'localhost,127.0.0.1' } })
+          let app, page
+          const log = []
+          const current = async () => (await page.evaluate(() => window.desktopApi.command('state:get', null))).state.jobs[0]
+          try {
+            app = await launch()
+            page = await app.firstWindow({ timeout: 30000 })
+            page.on('pageerror', e => log.push(e.message))
+            page.setDefaultTimeout(45000)
+            await page.locator('#media-url').fill('分享的测试视频 ' + url)
+            await page.locator('#media-url').press('Enter')
+            await page.locator('.video-title, .notice').first().waitFor()
+            assert.equal(await page.locator('.notice').count(), 0, (await page.locator('main').innerText()).slice(-650))
+            assert.equal(await page.locator('.select-field select').inputValue(), 'hls-550')
+            console.log('Parsed local HLS with the packaged application')
+            const save = async () => {
+              const button = page.locator('.download-button')
+              await button.click()
+              await page.locator('.download-note').waitFor()
+              await button.click()
+              await page.waitForFunction(() => document.querySelector('.job-description strong')?.textContent === '下载完成'
+                && !document.querySelector('.download-button')?.disabled, undefined, { timeout: 65000 })
+              await page.getByRole('button', { name: '打开文件位置' }).waitFor()
+              const job = await current()
+              assert.equal(job.status, 'completed')
+              assert.equal(job.files.length, 1)
+              console.log('Saved', job.files[0])
+              return job
+            }
+            const one = await save()
+            const before = digest(one.files[0])
+            for (const stream of ['0:v:0', '0:a:0']) {
+              const mediaHash = decoded('track.m3u8', stream)
+              assert.ok(mediaHash.startsWith('SHA256='))
+              assert.equal(decoded(one.files[0], stream), mediaHash)
+              console.log('Matched decoded stream', stream, mediaHash)
+            }
+            const two = await save()
+            assert.notEqual(one.id, two.id)
+            assert.notEqual(one.files[0], two.files[0])
+            assert.match(two.files[0], / \(2\)\.mp4$/)
+            assert.equal(before, digest(one.files[0]))
+            assert.equal(decoded(two.files[0], '0:v:0'), decoded(one.files[0], '0:v:0'))
+            await page.screenshot({ path: 'completed.png', fullPage: true })
+            await app.close()
+            app = await launch()
+            page = await app.firstWindow({ timeout: 30000 })
+            await page.getByRole('button', {name: '打开文件位置'}).waitFor({timeout: 30000})
+            assert.equal((await current()).id, two.id)
+            assert.deepEqual(log, [])
+            console.log('Passed duplicate name safety and restart persistence')
+          } catch (error) {
+            if (page && !page.isClosed()) {
+              console.error((await page.locator('body').innerText()).slice(-600))
+              await page.screenshot({ path: 'failure.png', fullPage: true }).catch(() => {})
+            }
+            throw error
+          } finally {
+            server.closeAllConnections()
+            server.close()
+            if (app) await app.close()
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ matrix.id }}
+          path: |
+            completed.png
+            failure.png
+          if-no-files-found: ignore
+          retention-days: 2
