@@ -1,0 +1,136 @@
+name: Build and verify Mac installers
+on:
+  push:
+    branches: [build/macos-v1.0.2]
+    paths: ['macos/**', '.github/workflows/macos.yml']
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x64
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore the exact 1.0.2 application and apply the Mac changes
+        run: |
+          curl -fLSs --retry 4 -o base.zip "https://github.com/cncfeso/video-downloader/releases/download/v1.0.2/CorrespondingSource.zip"
+          echo '3f3671ec5e4cef2c6ad03a0834c458a97a93ea76b823f4cc7d14a5e877f19448  base.zip' | shasum -a 256 -c -
+          unzip -q base.zip -d app
+          cp -R macos/. app/
+          cp .github/workflows/macos.yml app/.github/workflows/macos.yml
+          cd app
+          { cat SOURCE-FILES.txt; (cd ../macos && find . -type f | sed 's|^./||'); echo .github/workflows/macos.yml; } | LC_ALL=C sort -u > manifest
+          mv manifest SOURCE-FILES.txt
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned Node packages
+        working-directory: app
+        env:
+          FFMPEG_BIN: /usr/bin/false
+        run: |
+          test "$(node -p 'process.arch')" = "$ARCH"
+          npm install --prefix "$RUNNER_TEMP/tools" pnpm@11.8.0 --no-audit --no-fund
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tools/node_modules/.bin/pnpm" install --frozen-lockfile
+      - name: Reuse native media tools
+        id: media
+        uses: actions/cache/restore@v4
+        with:
+          key: native-${{ matrix.arch }}-${{ hashFiles('macos/scripts/build-mac-ffmpeg.py') }}
+          path: |
+            app/resources/engine/ffmpeg
+            app/resources/engine/ffprobe
+            app/resources/distribution/FFmpeg-*.txt
+            app/engine-build/mac-sources
+      - name: Compile and exercise native FFmpeg and x264
+        if: steps.media.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          command -v pkg-config || brew install pkgconf
+          python3 scripts/build-mac-ffmpeg.py > ../compile.log 2>&1 || { tail -100 ../compile.log; exit 1; }
+          tail -14 ../compile.log
+      - name: Cache checked native media tools
+        if: steps.media.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.media.outputs.cache-primary-key }}
+          path: |
+            app/resources/engine/ffmpeg
+            app/resources/engine/ffprobe
+            app/resources/distribution/FFmpeg-*.txt
+            app/engine-build/mac-sources
+      - name: Build app and test the mounted DMG
+        working-directory: app
+        run: pnpm run package:mac --prepared-media
+      - name: Launch the packaged app and check the visible window
+        working-directory: app
+        run: |
+          exe=$(find release/1.0.2 -path '*/视频下载器.app/Contents/MacOS/视频下载器' -type f -print -quit)
+          test -x "$exe"
+          node --input-type=module - "$exe" <<'JS'
+          import { _electron } from '@playwright/test'
+          import { resolve } from 'node:path'
+          import assert from 'node:assert/strict'
+          const app = await _electron.launch({ executablePath: resolve(process.argv[2]), args: [], timeout: 60000 })
+          try {
+            const page = await app.firstWindow({timeout: 30000})
+            await page.locator('#media-url').waitFor({ state: 'visible', timeout: 30000 })
+            await page.waitForFunction(async () => {
+              const r = await window.desktopApi.command('state:get', null)
+              return r.ok && r.state.tools.engine.available && r.state.tools.ffmpeg.available && !!r.state.settings.downloadDirectory
+            }, undefined, { timeout: 60000 })
+            assert.equal(await page.locator('h1').innerText(), '视频下载器')
+            await page.screenshot({ path: '../mac-window.png' })
+            await page.locator('#media-url').fill('invalid input')
+            await page.locator('form button[type=submit]').click()
+            await page.locator('[role=alert]').waitFor({ state: 'visible', timeout: 12000 })
+            console.log('Main window, input validation, IPC, download folder and both engines passed')
+          } finally { await app.close() }
+          JS
+      - name: Prepare checked files
+        run: |
+          mkdir -p dist
+          cp "app/release/1.0.2/VideoDownloader-1.0.2-mac-$ARCH.dmg" dist/
+          cp app/resources/distribution/CorrespondingSource.zip "dist/CorrespondingSource-1.0.2-mac-$ARCH.zip"
+          cd dist
+          shasum -a 256 *.zip *.dmg | tee "SHA256-$ARCH.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.arch }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-diagnostics-${{ matrix.arch }}
+          path: |
+            compile.log
+            mac-window.png
+          if-no-files-found: ignore
+          retention-days: 5
