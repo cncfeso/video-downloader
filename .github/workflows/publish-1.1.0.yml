@@ -1,0 +1,90 @@
+name: Publish verified desktop version 1.1.0
+on:
+  push:
+    branches: ['release/v1.1.0']
+    paths: ['.github/workflows/publish-1.1.0.yml']
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    if: github.repository == 'cncfeso/video-downloader'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '50508457158'
+      BUILD_SHA: '52961e7d51ca2f624a57c7f942c314b4891d17b8'
+      CHECK_RUN: '50509282781'
+      CHECK_SHA: '61d5f406ac136f1a7cb7a08eb924bfac287ce83b'
+    steps:
+      - name: Confirm both gates and verify the exact files
+        run: |
+          set -euo pipefail
+          for gate in "$BUILD_RUN:$BUILD_SHA:build.yml" "$CHECK_RUN:$CHECK_SHA:publish-checks.yml"; do
+            IFS=: read -r run sha workflow <<< "$gate"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > run.json
+            jq -e --arg sha "$sha" --arg path ".github/workflows/$workflow" '.conclusion == "success" and .head_sha == $sha and .head_branch == "release/v1.1.0" and .path == $path' run.json >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e '(.jobs | length) == 3 and all(.jobs[]; .conclusion == "success")' >/dev/null
+          done
+          mkdir release
+          for target in win-x64 mac-arm64 mac-x64; do
+            gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n "checked-$target" -D "pkg-$target"
+            (cd "pkg-$target" && sha256sum -c "SHA256-$target.txt")
+            ext=dmg
+            if [ "$target" = win-x64 ]; then ext=exe; fi
+            cp "pkg-$target/VideoDownloader-1.1.0-$target.$ext" "pkg-$target/CorrespondingSource-1.1.0-$target.zip" release/
+          done
+          gh api "repos/$GITHUB_REPOSITORY/contents/README.md?ref=$BUILD_SHA" --jq .content | base64 --decode > release/VideoDownloader-1.1.0-Manual.md
+          cat > release/SHA256SUMS.txt <<'SUMS'
+          6cf32fd93533fa5c396a7777177d5eeeb208b7ed1055d210464e0425ecf130b3  CorrespondingSource-1.1.0-mac-arm64.zip
+          645c3e1b470b040adb0de7f83143801f7032f4ec444f2a03380430e0e60146d0  CorrespondingSource-1.1.0-mac-x64.zip
+          26bd1823dbdd1c21c3061e2d8fc0a1aed7f587272b7f04326fe4a72e487aa5e0  CorrespondingSource-1.1.0-win-x64.zip
+          67e13e07439b80cef89171feb0ed16eb5d7cb11d96b5654d33ec3ade611b0cb0  VideoDownloader-1.1.0-Manual.md
+          2e6ac5e89078a74b4dbfee8872127e8cbaf3929e5f0bd001b5b77251d6a33b85  VideoDownloader-1.1.0-mac-arm64.dmg
+          9e82f525818e94a33996df46d1a0ee6aed6c550915dcade512fe2e858fff09e9  VideoDownloader-1.1.0-mac-x64.dmg
+          51ba0e494daa79a233c1cf31ea27401aba5b291093d30ab297fc4e7351d935a2  VideoDownloader-1.1.0-win-x64.exe
+          SUMS
+          (cd release && sha256sum -c SHA256SUMS.txt)
+      - name: Publish the tested commit and all desktop packages together
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          **视频下载器 1.1.0** 支持 Windows x64、Apple 芯片 Mac 和 Intel Mac。可粘贴抖音、哔哩哔哩、小红书和微信视频号的分享链接，预览后选择清晰度并保存。
+          
+          | 设备 | 安装包 | 下载大小 |
+          | --- | --- | ---: |
+          | Windows 64 位，Intel 或 AMD | [下载 Windows 版](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/VideoDownloader-1.1.0-win-x64.exe) | 168.7 MB |
+          | Apple 芯片 Mac，M 系列 | [下载 arm64 版](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/VideoDownloader-1.1.0-mac-arm64.dmg) | 162.9 MB |
+          | Intel Mac | [下载 x64 版](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/VideoDownloader-1.1.0-mac-x64.dmg) | 169.6 MB |
+          
+          [在线使用手册](https://github.com/cncfeso/video-downloader/blob/v1.1.0/README.md) · [下载 Markdown 手册](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/VideoDownloader-1.1.0-Manual.md) · [校验文件](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/SHA256SUMS.txt)
+          
+          ### 本版改进
+          
+          - 修复《旅行》和《旅行-上海》等相似标题引发的卡顿。同名文件会自动加序号，保留已有文件。
+          - 网络中断时显示自动重试倒计时。可立即重试或取消下载，连续点击不会重复创建任务。
+          - 窗口优先显示进行中的任务。进度刷新不再逐个检查历史文件，重复粘贴相同链接也不会打断正在进行的解析。
+          - 清理已取消任务的临时文件和过期预览，保留暂停任务的续传进度。直接下载未启用限速时省去每个数据块的额外等待。
+          - 使用同一套跨平台源码。精简安装包里未使用的语音识别组件和字幕字体，保留内置解析引擎、FFmpeg 和 ffprobe。
+          
+          ### 安装和升级
+          
+          请先退出旧版。Windows 用户运行 EXE，Mac 用户打开 DMG，将粉色向下箭头图标的「视频下载器」拖到「应用程序」。Mac 需要 macOS 13 或更新版本。可在苹果菜单  →「关于本机」查看芯片或处理器。
+          
+          Windows 安装包未进行数字签名。Mac 应用采用本地临时签名，未使用 Apple Developer ID 签名或公证。请在安装前核对来源和校验值。如遇系统拦截，参阅手册和 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
+          
+          ### 验证和源码
+          
+          [三个安装包的构建记录](https://github.com/cncfeso/video-downloader/actions/runs/50508457158) · [安装后下载、音视频比对和重启验证](https://github.com/cncfeso/video-downloader/actions/runs/50509282781)
+          
+          第三方平台可用性、清晰度和登录要求可能变化。请只下载自己创作或有权保存的内容。视频号需要在应用内扫码登录腾讯元宝。
+          
+          基于 Galaxy Downloader 0.8.0 修改，按 AGPL-3.0-only 发布。源码、构建说明和第三方许可见项目仓库及对应平台的 `CorrespondingSource-1.1.0-*.zip`。
+          NOTES
+          if gh release view v1.1.0 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh release create v1.1.0 -R "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --latest --title '视频下载器 v1.1.0 · Windows 与 macOS' --notes-file notes.md release/*
+          gh release view v1.1.0 -R "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease,url > published.json
+          jq -e '(.assets | length) == 8 and .isDraft == false and .isPrerelease == false' published.json
+          jq -r '.url' published.json
