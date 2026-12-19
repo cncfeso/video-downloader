@@ -1,0 +1,162 @@
+name: Build and verify desktop installers
+on:
+  push:
+    branches: ['release/v*']
+    paths-ignore: ['.github/workflows/publish-*.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, platform: win, arch: x64, extension: exe }
+          - { os: macos-15, platform: mac, arch: arm64, extension: dmg }
+          - { os: macos-15-intel, platform: mac, arch: x64, extension: dmg }
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      PYTHONUTF8: '1'
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
+      EXT: ${{ matrix.extension }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+      - name: Install pinned packages and verify architecture
+        run: |
+          test "$(node -p 'process.arch')" = "$ARCH"
+          version=$(node -p 'require("./package.json").version')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$PLATFORM" == mac ]]; then export FFMPEG_BIN=/usr/bin/false; fi
+          pnpm install --frozen-lockfile
+      - name: Lint and run existing unit tests
+        run: |
+          pnpm run lint
+          pnpm run test
+      - name: Restore native media tools
+        if: matrix.platform == 'mac'
+        id: media
+        uses: actions/cache/restore@v4
+        with:
+          key: native-release-${{ matrix.arch }}-${{ hashFiles('scripts/build-mac-ffmpeg.py') }}
+          path: |
+            resources/engine/ffmpeg
+            resources/engine/ffprobe
+            resources/distribution/FFmpeg-*.txt
+            engine-build/mac-sources
+      - name: Compile and exercise native FFmpeg and x264
+        if: matrix.platform == 'mac' && steps.media.outputs.cache-hit != 'true'
+        run: |
+          command -v pkg-config || brew install pkgconf
+          python3 scripts/build-mac-ffmpeg.py > compile.log 2>&1 || { tail -100 compile.log; exit 1; }
+          tail -14 compile.log
+      - name: Cache verified native media tools
+        if: matrix.platform == 'mac' && steps.media.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.media.outputs.cache-primary-key }}
+          path: |
+            resources/engine/ffmpeg
+            resources/engine/ffprobe
+            resources/distribution/FFmpeg-*.txt
+            engine-build/mac-sources
+      - name: Build and verify the mounted Mac disk image
+        if: matrix.platform == 'mac'
+        run: pnpm run package:mac --prepared-media
+      - name: Build the Windows installer
+        if: matrix.platform == 'win'
+        run: pnpm run package:win
+      - name: Install and verify on Windows
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $setup = Resolve-Path "release/$env:VERSION/VideoDownloader-$env:VERSION-win-x64.exe"
+          $process = Start-Process -FilePath $setup.Path -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Installer exited $($process.ExitCode)" }
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs/share-video-downloader'
+          $exe = Get-Item -LiteralPath (Join-Path $folder '视频下载器.exe')
+          if (!$exe.VersionInfo.ProductVersion.StartsWith($env:VERSION)) { throw 'Incorrect app version' }
+          python scripts/verify-package.py $folder
+      - name: Launch the packaged desktop app
+        run: |
+          if [[ "$PLATFORM" == mac ]]; then
+            export APP_EXE=$(find "release/$VERSION" -path '*/视频下载器.app/Contents/MacOS/视频下载器' -type f -print -quit)
+            test -x "$APP_EXE"
+          fi
+          node --input-type=module <<'JS'
+          import { _electron } from '@playwright/test'
+          import { resolve } from 'node:path'
+          import assert from 'node:assert/strict'
+          const executablePath = process.platform === 'win32'
+            ? resolve(process.env.LOCALAPPDATA, 'Programs/share-video-downloader/视频下载器.exe')
+            : resolve(process.env.APP_EXE)
+          const app = await _electron.launch({ executablePath, args: [], timeout: 60000 })
+          try {
+            const page = await app.firstWindow({ timeout: 30000 })
+            await page.locator('#media-url').waitFor({ state: 'visible', timeout: 30000 })
+            assert.equal(await page.locator('h1').innerText(), '视频下载器')
+            assert.equal(await page.locator('.app-version').innerText(), 'V' + process.env.VERSION)
+            const reply = await page.evaluate(() => window.desktopApi.command('tools:check', null))
+            assert.ok(reply.ok && reply.state.tools.engine.available && reply.state.tools.ffmpeg.available && reply.state.settings.downloadDirectory)
+            assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
+            assert.equal(await page.evaluate(() => document.querySelector('.app-icon').naturalWidth > 0), true)
+            await page.screenshot({ path: 'window.png' })
+            await page.locator('#media-url').fill('invalid input')
+            await page.locator('form button[type=submit]').click()
+            await page.locator('[role=alert]').waitFor({ state: 'visible', timeout: 12000 })
+            console.log('Packaged UI, app version, input validation, IPC, download folder, engine and FFmpeg passed')
+          } finally { await app.close() }
+          JS
+      - name: Prepare checksums for tested files
+        run: |
+          mkdir -p checked
+          cp "release/$VERSION/VideoDownloader-$VERSION-$PLATFORM-$ARCH.$EXT" checked/
+          cp resources/distribution/CorrespondingSource.zip "checked/CorrespondingSource-$VERSION-$PLATFORM-$ARCH.zip"
+          cd checked
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib, os
+          lines = []
+          for f in sorted(Path('.').iterdir()):
+              with f.open('rb') as stream:
+                  lines.append(hashlib.file_digest(stream, 'sha256').hexdigest() + '  ' + f.name)
+              print(f.name, f.stat().st_size, lines[-1])
+          assert len(lines) == 2
+          Path('SHA256-' + os.environ['PLATFORM'] + '-' + os.environ['ARCH'] + '.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-${{ matrix.platform }}-${{ matrix.arch }}
+          path: checked/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            window.png
+            compile.log
+          if-no-files-found: ignore
+          retention-days: 3
