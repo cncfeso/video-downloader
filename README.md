@@ -1,22 +1,26 @@
 # 视频下载器 · 使用手册
 
-**1.0.2 版｜macOS 和 Windows**
+**1.1.0 版 · Windows 与 macOS**　[查看本版全部下载文件](https://github.com/cncfeso/video-downloader/releases/tag/v1.1.0)
 
 复制一条视频分享链接，粘贴到「视频下载器」，就能预览作品、选择清晰度并保存到电脑。支持抖音、哔哩哔哩、小红书和微信视频号。每次处理一个作品。
+
+**第一次使用**　[选安装包](#1-下载适合你的版本) → [安装](#2-安装和首次打开) → [下载第一条视频](#3-下载第一条视频)。下载结束后点「打开文件位置」即可找到视频。
 
 ## 1. 下载适合你的版本
 
 | 电脑 | 安装包 | 系统要求 |
 | --- | --- | --- |
-| Mac，Apple 芯片（M 系列） | [下载 Apple 芯片版 · arm64](https://github.com/cncfeso/video-downloader/releases/download/v1.0.2-mac/VideoDownloader-1.0.2-mac-arm64.dmg) | macOS 13 或更高版本 |
-| Mac，Intel 处理器 | [下载 Intel 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v1.0.2-mac/VideoDownloader-1.0.2-mac-x64.dmg) | macOS 13 或更高版本 |
-| Windows，64 位 Intel 或 AMD 处理器 | [下载 Windows 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v1.0.2/VideoDownloader-1.0.2-win-x64.exe) | Windows x64 |
+| Mac，Apple 芯片（M 系列） | [下载 Apple 芯片版 · arm64](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/VideoDownloader-1.1.0-mac-arm64.dmg) | macOS 13 或更高版本 |
+| Mac，Intel 处理器 | [下载 Intel 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/VideoDownloader-1.1.0-mac-x64.dmg) | macOS 13 或更高版本 |
+| Windows，64 位 Intel 或 AMD 处理器 | [下载 Windows 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/VideoDownloader-1.1.0-win-x64.exe) | Windows x64 |
 
 **怎么判断 Mac 该选哪一个？** 点屏幕左上角的苹果菜单  →「关于本机」。看到「芯片」和 Apple M 开头的名称，选第一行。看到「处理器」和 Intel 字样，选第二行。也可查看 [Apple 的机型说明](https://support.apple.com/zh-cn/116943)。
 
-如果你从 [GitHub 发布页](https://github.com/cncfeso/video-downloader/releases) 下载，展开对应版本的 **Assets**。Mac 选 `.dmg`，Windows 选 `.exe`。`CorrespondingSource` 和 `Source code` 是源码文件，日常使用只需安装包。
+从 GitHub 发布页下载时，展开 **Assets**。Mac 选 `.dmg`，Windows 选 `.exe`。`CorrespondingSource` 和 `Source code` 是源码文件，日常使用只需安装包。
 
 ## 2. 安装和首次打开
+
+**从 1.0.x 升级**　先让正在下载的视频完成，再彻底退出旧版。用同一账号安装对应平台的新版本，Mac 上复制时选择「替换」。打开后确认右上角显示 `V1.1.0`，再检查窗口底部的保存位置。无需先删除旧设置或已下载的视频。
 
 ### Mac
 
@@ -30,16 +34,16 @@ Mac 版采用本地临时签名，未使用 Apple Developer ID 签名，也未�
 
 ### Windows
 
-运行下载的 `VideoDownloader-1.0.2-win-x64.exe`，按安装程序提示操作。安装完成后，从桌面或开始菜单打开「视频下载器」。Windows 安装包未进行数字签名，请核对下载来源。
+运行下载的 `VideoDownloader-1.1.0-win-x64.exe`，按安装程序提示操作。安装完成后，从桌面或开始菜单打开「视频下载器」。Windows 安装包未进行数字签名，请核对下载来源。
 
 两个系统的安装包都已附带解析引擎和媒体处理工具，无需另外安装 Python 或 FFmpeg。
 
 ## 3. 下载第一条视频
 
 <details>
-<summary>展开查看 Mac 版主窗口截图</summary>
+<summary>展开查看 1.1.0 主窗口（Windows 示例）</summary>
 
-![Mac 版主窗口，顶部是分享链接输入框，下方是粘贴、解析和视频预览区](https://raw.githubusercontent.com/cncfeso/video-downloader/v1.0.2-mac/docs/mac-window.png)
+![粉色箭头旁是版本号，下方是分享链接、预览、下载和保存位置](https://raw.githubusercontent.com/cncfeso/video-downloader/v1.1.0/docs/window.png)
 
 </details>
 
@@ -48,10 +52,23 @@ Mac 版采用本地临时签名，未使用 Apple Developer ID 签名，也未�
 3. **确认作品。** 核对标题和封面，点预览区中央的播放按钮。看到「这里播放预览片段」时，短片段只用来确认内容，下载会按所选档位保存完整视频。
 4. **选择清晰度。** 在「下载视频」下面展开「清晰度」。优先选自己需要的分辨率，空间紧张时可参考旁边的预计大小。各平台提供的选项会随作品和登录状态变化。
 5. **选保存位置。** 默认保存在系统「下载」文件夹。需要更换时，在窗口底部点「更改保存位置」，选择文件夹。窗口较小时向下滚动即可看到。
-6. **开始下载。** 点「下载」。如果按钮变为「确认下载原视频」，先看水印提示，再点一次确认。这个按钮表示保存平台提供的版本，不能保证没有水印。
+6. **开始下载。** 点「下载」。如果按钮变为「确认下载」，先看水印提示，再点一次确认。这个按钮表示保存平台提供的版本，不能保证没有水印。
 7. **找到成品。** 等窗口下方显示「下载完成」，点「打开文件位置」。Mac 会在访达中定位文件，Windows 会打开文件资源管理器。
 
-解析时点输入框旁的「取消」，下载时点进度条旁的「取消下载」。失败、暂停或取消后，可点「重试」。窗口只显示最近一条任务，建议先确认保存位置，再开始下一条下载。
+### 等待、继续和取消
+
+窗口优先显示正在进行的任务。已有任务时，请先完成或取消它，再开始下一条下载。
+
+| 窗口显示 | 建议操作 |
+| --- | --- |
+| 正在解析链接 | 如果粘贴错了，点「取消」或粘贴另一条链接。同一条链接在解析中重复粘贴不会重新开始。 |
+| 正在下载 | 等进度完成。点「取消下载」会停止传输并清理这次任务的临时文件。 |
+| 等待重试 | 网络中断时，应用最多自动重试两轮，分别等待 20 秒和 60 秒。网络恢复后可点「立即重试」，也可以「取消下载」。 |
+| 下载暂停 | 上次退出时未完成的任务可点「继续下载」。应用会尝试利用已有进度，实际能否断点续传取决于来源。 |
+| 下载失败或已取消 | 解决提示中的问题后点「重试」。已取消的下载通常需要从头开始。若原档位失效，请重新解析并选择清晰度。 |
+| 下载完成 | 点「打开文件位置」。同名文件会依次加上 ` (2)`、` (3)` 等序号，不会覆盖原文件。 |
+
+预览结束后可点「关闭预览」。应用会清理预览临时文件，启动时也会检查异常退出后遗留超过 24 小时的预览目录。无需手动清空应用数据。
 
 ## 4. 各平台的使用提示
 
@@ -77,23 +94,30 @@ Mac 版采用本地临时签名，未使用 Apple Developer ID 签名，也未�
 | 提示链接无效 | 检查文案里是否有完整的 `https://` 链接。重新从视频的分享菜单复制，不要只复制标题或口令。 |
 | 只有部分清晰度，或原档位已失效 | 重新解析并选取当前可用档位。高清选项可能需要平台登录或相应会员权限。 |
 | 预览很短，或预览加载失败 | 部分视频只提供片段。可点「重试预览」。若标题和档位正常，仍可尝试直接下载。 |
-| 「下载」按钮是灰色的 | 等上一条任务结束，确认有可选的清晰度。需要购买或已加密的作品无法直接下载。 |
+| 「下载」按钮是灰色的 | 查看下方是否正在等待重试或有暂停的任务。完成或取消它后，确认有可选的清晰度。需要购买或已加密的作品无法直接下载。 |
 | 下载失败 | 先看进度区的错误提示。检查网络、磁盘空间和目录权限。分享链接过期时，重新复制并解析。 |
 | 下载完成后找不到文件 | 点「打开文件位置」。改过保存位置时，请查看下载当时选定的文件夹。 |
 | Mac 关闭窗口后程序还在运行 | 点 Dock 中的图标重新打开窗口。完全退出请按 `⌘ Q`，建议等下载完成后再退出。 |
 
 ## 6. 校验文件与获取源码
 
-Mac 版的 [发布页](https://github.com/cncfeso/video-downloader/releases/tag/v1.0.2-mac) 附有 `SHA256SUMS.txt`。如需核对，在「终端」中输入 `shasum -a 256`，再按一次空格键，把下载好的 DMG 拖入终端窗口，再按回车。将输出的 64 位校验值与文件名对应的记录逐位比较。如果不一致，请勿安装。
+三份安装包共用一份 [SHA256SUMS.txt](https://github.com/cncfeso/video-downloader/releases/download/v1.1.0/SHA256SUMS.txt)。
+
+**Mac**　在「终端」中输入 `shasum -a 256`，再按一次空格键，把下载好的 DMG 拖入终端窗口，再按回车。将输出的 64 位校验值与文件名对应的记录逐位比较。如果不一致，请勿安装。
 
 Windows 用户可在 PowerShell 中运行下面的命令核对安装包，文件保存在其他位置时请替换路径。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\VideoDownloader-1.0.2-win-x64.exe"
+Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\VideoDownloader-1.1.0-win-x64.exe"
 ```
 
-[Windows 1.0.2 发布版](https://github.com/cncfeso/video-downloader/releases/tag/v1.0.2) 的 SHA-256 为 `46B0D9F57281636891B1DD16CCECB78593C2930D7039EB9A4EB7350AA2418173`。
+将输出的 `Hash` 与校验文件中同名 `.exe` 对应的值比较，字母大小写不影响结果。若不一致，请重新下载。
 
-每个版本的完整源码和第三方许可附在发布页的 `CorrespondingSource` 压缩包中。Mac 用户也可在「应用程序」中右键点「视频下载器」→「显示包内容」→ `Contents/Resources/distribution` 查阅。
+[本版源码](https://github.com/cncfeso/video-downloader/tree/v1.1.0) 及各平台的 `CorrespondingSource` 压缩包均可在 GitHub 查看。安装目录里还附有这份 Markdown 手册、对应源码和第三方许可。
+
+- **Windows**　在桌面快捷方式上右键选择「打开文件所在的位置」，进入 `resources\distribution`。
+- **Mac**　在「应用程序」中右键点「视频下载器」→「显示包内容」→ `Contents/Resources/distribution`。
+
+从源码构建可查看 [Windows 打包说明](https://github.com/cncfeso/video-downloader/blob/v1.1.0/docs/windows-package.md) 和 [Mac 打包说明](https://github.com/cncfeso/video-downloader/blob/v1.1.0/docs/macos-package.md)。
 
 本软件基于 [Galaxy Downloader 0.8.0](https://github.com/bhwa233/galaxy-downloader-client) 修改，相关源码按 AGPL-3.0-only 分发。请只下载自己创作或获准保存的内容，遵守平台规则。软件不提供绕过付费、访问限制或加密保护的功能。

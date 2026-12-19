@@ -1,0 +1,96 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "io.local.sharevideodownloader",
+  "productName": "视频下载器",
+  "asar": true,
+  "afterPack": "scripts/after-pack.mjs",
+  "electronLanguages": [
+    "zh-CN",
+    "en-US"
+  ],
+  "directories": {
+    "output": "release/${version}"
+  },
+  "files": [
+    "dist-electron/main/index.js",
+    "dist-electron/preload/index.cjs",
+    "dist",
+    "!**/*.log",
+    "!dist/platform-icons/**"
+  ],
+  "mac": {
+    "artifactName": "VideoDownloader-${version}-mac-${arch}.${ext}",
+    "target": [
+      "dmg"
+    ],
+    "category": "public.app-category.utilities",
+    "icon": "build/icon.icns",
+    "minimumSystemVersion": "13.0",
+    "identity": "-",
+    "hardenedRuntime": false,
+    "notarize": false,
+    "extraResources": [
+      {
+        "from": "resources/distribution",
+        "to": "distribution"
+      }
+    ]
+  },
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "artifactName": "VideoDownloader-${version}-win-${arch}.${ext}",
+    "extraResources": [
+      {
+        "from": "resources/distribution",
+        "to": "distribution"
+      }
+    ]
+  },
+  "linux": {
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "artifactName": "${name}_${version}_linux_${arch}.${ext}",
+    "category": "Network"
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "packElevateHelper": false,
+    "differentialPackage": false,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "deleteAppDataOnUninstall": false
+  },
+  "publish": null,
+  "extraResources": [
+    {
+      "from": "resources/engine",
+      "to": "engine",
+      "filter": [
+        "media-engine",
+        "media-engine.exe",
+        "ffmpeg",
+        "ffmpeg.exe",
+        "ffprobe",
+        "ffprobe.exe"
+      ]
+    }
+  ],
+  "dmg": {
+    "title": "视频下载器 ${version} (${arch})",
+    "sign": false
+  }
+}
