@@ -39,6 +39,17 @@ button svg, .save-path svg { flex-shrink: 0; }
 .app-masthead h1 { margin: 0; font-size: 22px; font-weight: 740; line-height: 1.25; }
 .app-masthead p { margin: 3px 0 0; font-size: 13px; color: var(--quiet); }
 .app-version { color: var(--quiet); font: 12px/1 'Consolas', monospace; letter-spacing: .06em; }
+.app-actions, .privacy-choice, .privacy-clear { display: flex; align-items: center; gap: 10px; }
+.privacy-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; color: var(--accent); background: transparent; border: 1px solid var(--line); border-radius: 50%; }
+.privacy-button:hover:not(:disabled) { background: #e3ede2; }
+.privacy-dialog { width: min(390px, calc(100% - 32px)); color: var(--ink); background: #fff; padding: 20px; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 64px #122d2426; }
+.privacy-dialog::backdrop { background: #081d174d; }
+.privacy-dialog .section-line h2 { font-size: 18px; }
+.privacy-choice { margin: 20px 0 6px; font-size: 15px; font-weight: 650; cursor: pointer; }
+.privacy-choice input { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
+.privacy-dialog p, .privacy-clear { color: var(--quiet); font-size: 13px; line-height: 1.7; margin: 0; }
+.privacy-clear { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; justify-content: space-between; }
+.privacy-dialog .privacy-status:not(:empty) { margin-top: 12px; color: var(--accent); }
 
 .share-form, .share-controls { gap: 7px; }
 .share-controls { grid-template-columns: minmax(0, 1fr) auto auto; }

@@ -29,6 +29,7 @@ else {
   void app.whenReady().then(async () => {
     log.info(`启动 v${app.getVersion()} · ${process.platform}-${process.arch} · Electron ${process.versions.electron} · ${app.isPackaged ? '安装版' : '开发环境'} · 数据目录 ${app.getPath('userData')}`)
     controller = new Controller(() => window, showWindow)
+    await controller.restoreTasks()
     protocol.handle('galaxy-media', async request => {
       try {
         const url = new URL(request.url)

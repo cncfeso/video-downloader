@@ -1,10 +1,11 @@
-import { app, dialog, shell, clipboard, type BrowserWindow } from 'electron'
+import { app, dialog, shell, clipboard, safeStorage, type BrowserWindow } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { commandSchemas, type ClientState, type DesktopReply, type DesktopState, type Job } from '../../shared/contracts'
 import { Store } from '../services/store'
+import { historyRecord, ResumeLinks } from '../services/privacy'
 import { Engine, redact } from '../services/engine'
 import { EmbeddedBrowser } from '../services/browser'
 import { mediaResult, normalizeUrl } from '../services/media'
@@ -43,7 +44,8 @@ function refusal(error: unknown, url: string): ClientState['parse'] {
 }
 
 export class Controller {
-  private store = new Store(app.getPath('userData'), app.getPath('downloads'))
+  private links = new ResumeLinks(safeStorage)
+  private store = new Store(app.getPath('userData'), app.getPath('downloads'), 'zh', this.links)
   private engine = new Engine(app.getAppPath(), process.resourcesPath, app.isPackaged, () => this.store.data.settings.locale)
   private browser = new EmbeddedBrowser(() => this.store.data.settings.locale)
   private videoPreview = new VideoPreview(this.browser, app.getPath('userData'), () => this.engine.ffmpeg)
@@ -85,6 +87,7 @@ export class Controller {
     const job = this.queue.visibleJob
     return {
       revision: ++this.revision,
+      historyCount: this.store.data.history.length,
       settings: this.store.data.settings,
       jobs: job ? [{
         id: job.id, title: job.title, status: job.status, progress: job.progress, wall: job.wall,
@@ -103,8 +106,9 @@ export class Controller {
   private remember(plan: ParsePlan): void {
     if (!this.store.data.settings.keepHistory) return
     const { url, title, platform, items } = plan.result
-    const entry = { url, title, platform, count: items.length, thumbnail: items[0]?.thumbnail, parsedAt: new Date().toISOString() }
-    this.store.data.history = [entry, ...this.store.data.history.filter(held => held.url !== url)].slice(0, 50)
+    const entry = historyRecord({ url, title, platform, count: items.length, parsedAt: new Date().toISOString() })
+    if (!entry) return
+    this.store.data.history = [entry, ...this.store.data.history.filter(held => held.url !== entry.url)].slice(0, 50)
     this.store.save()
   }
 
@@ -145,6 +149,8 @@ export class Controller {
     if (!found) throw new Error('当前视频没有可用的预览源。')
     return found
   }
+
+  async restoreTasks(): Promise<void> { await this.store.restoreLinks() }
 
   async initialize(): Promise<void> {
     // Check bundled tools on demand. Starting a frozen Python process just to
@@ -211,7 +217,7 @@ export class Controller {
     ])
   }
 
-  private download(raw: unknown): number {
+  private async download(raw: unknown): Promise<number> {
     const { resultId, itemIds, format, kinds } = commandSchemas['media:download'].parse(raw)
     const plan = this.plan
     if (!plan || plan.result.id !== resultId) throw new Error(i18n.t('desktop:errors.parseExpired'))
@@ -222,6 +228,8 @@ export class Controller {
     if (item.wall === 'purchase') throw new Error(i18n.t('desktop:errors.needsPurchase'))
     if (item.wall === 'encrypted') throw new Error('加密视频无法下载。')
     if (!item.formats.some(entry => entry.id === format && !entry.audioOnly)) throw new Error(i18n.t('desktop:errors.qualityExpired'))
+    await this.links.prepare(plan.result.url)
+    if (this.plan !== plan || this.stopping) throw new Error(i18n.t('desktop:errors.parseExpired'))
     const current = this.queue.visibleJob
     if (current && this.queue.active(current)) return 0
     return this.queue.enqueue(plan, [item], format, false, false, [], { strictFormat: true, includeSubtitles: false })
@@ -247,8 +255,24 @@ export class Controller {
       if (this.stopping) throw new Error(i18n.t('desktop:errors.quitting'))
       switch (name) {
         case 'state:get': break
+        case 'history:toggle':
+        case 'history:clear': {
+          const oldHistory = this.store.data.history
+          const oldChoice = this.store.data.settings.keepHistory
+          if (name === 'history:clear') {
+            commandSchemas['history:clear'].parse(raw)
+            this.store.data.history = []
+          } else this.store.data.settings.keepHistory = commandSchemas['history:toggle'].parse(raw).enabled
+          try { this.store.save() } catch (error) {
+            this.store.data.settings.keepHistory = oldChoice
+            this.store.data.history = oldHistory
+            throw error
+          }
+          break
+        }
         case 'clipboard:read': {
-          const clipboardText = (await clipboard.readText()).slice(0, 8192)
+          const clipboardText = await clipboard.readText()
+          if (clipboardText.length > 8192) throw new Error('文案过长，请只复制一个视频地址。')
           return { ok: true, state: this.state(), clipboardText }
         }
         case 'tools:check': await this.checkTools(); break
@@ -261,7 +285,7 @@ export class Controller {
         case 'media:cancel': this.cancelParse(); break
         case 'media:parse': await this.parse(commandSchemas['media:parse'].parse(raw).url); break
         case 'media:download': {
-          const added = this.download(raw)
+          const added = await this.download(raw)
           return { ok: true, state: this.state(), added }
         }
         case 'media:preview': {

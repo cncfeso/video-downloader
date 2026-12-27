@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { logger } from './log'
+import { logger, sanitize } from './log'
 import { i18n } from '../../shared/i18n'
 import type { RawInfo } from './media'
 
@@ -27,9 +28,7 @@ export type EngineRequest = {
 }
 
 export function redact(message: string): string {
-  return message.replace(/https?:\/\/[^\s"'<>]+/gi, value => {
-    try { const url = new URL(value); return `${url.origin}${url.pathname}${url.search ? '?[redacted]' : ''}` } catch { return '[url]' }
-  }).replace(/((?:cookie|authorization|token|password)\s*[:=]\s*)[^\r\n]+/gi, '$1[redacted]').slice(0, 2000)
+  return sanitize(message).slice(0, 2000)
 }
 
 export class EngineProtocolError extends Error {}
@@ -120,6 +119,16 @@ export class Engine {
     if (existsSync(bundled)) return bundled
     if (!this.packaged && existsSync(local)) return local
     throw new Error(i18n.t('queue:errors.ffmpegMissing'))
+  }
+
+  // Scan packets to EOF in the job's private folder. No network access, playback or encoding.
+  // In particular a generic MP4 URL can resolve without dimensions or even turn out to be audio.
+  async verifyVideo(file: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    await promisify(execFile)(this.ffmpeg, [
+      '-nostdin', '-hide_banner', '-v', 'error', '-xerror', '-abort_on', 'empty_output_stream',
+      '-protocol_whitelist', 'file', '-i', path.resolve(file), '-map', '0:V:0', '-map', '0:a?', '-c', 'copy', '-f', 'null', '-',
+    ], { signal, windowsHide: true, timeout: 30 * 60_000, maxBuffer: 512 * 1024 })
   }
 
   private get command(): [string, string[]] {

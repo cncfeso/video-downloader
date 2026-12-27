@@ -38,7 +38,7 @@ import static io.github.cncfeso.videodownloader.Ui.*;
 public final class MainActivity extends Activity {
     private final Session s=Session.instance;
     private Ui u;
-    private LinearLayout inputArea, panel, recents, sites, root;
+    private LinearLayout inputArea, panel, recents, sites, siteLine, root, pending;
     private ScrollView scroll;
     private EditText input;
     private Button submit, clear, paste;
@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
         inputArea=block(root,u.column());
         editor();
         panel=block(root,u.column());
+        pending=block(root,u.column());
         recents=block(root,u.column());
         root.requestFocus();
         if (state==null) receive(getIntent());
@@ -72,16 +73,19 @@ public final class MainActivity extends Activity {
         ImageView logo=add(header,u.image(R.drawable.brand),u.dp(43),u.dp(43));
         logo.setBackground(u.box(Color.WHITE,13,u.dark?0:0xffeadde1)); u.pad(logo,7,7,7);
         u.gap(header,12);
-        grow(header,u.label("视频下载器",22,u.ink,true));
+        grow(header,u.label("视频下载器",u.compact()?18:22,u.ink,true));
         ImageButton settings=add(header,u.icon(R.drawable.ic_settings,"设置与关于",v->options()),u.dp(48),u.dp(48));
         settings.setBackground(u.tap(u.iconBg,24,u.outline));
         u.gap(root,20);
     }
 
     private void editor() {
+        boolean large=getResources().getConfiguration().fontScale>1.4f;
+        if (large) block(inputArea,u.heading("分享链接"));
         LinearLayout bar=block(inputArea,u.row());
         bar.setMinimumHeight(u.dp(48));
-        grow(bar,u.heading("分享链接"));
+        if (!large) grow(bar,u.heading("分享链接"));
+        else bar.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         paste=add(bar,u.link("粘贴",v->paste()),WRAP,WRAP);
         clear=add(bar,u.link("清空",v->{ replace(""); hideKeys(); render(); }),WRAP,WRAP);
         LinearLayout box=block(inputArea,u.column());
@@ -118,21 +122,22 @@ public final class MainActivity extends Activity {
             else if (s.text.trim().isEmpty()) paste();
             else parse();
         }));
-        sites=block(inputArea,u.row());
+        sites=block(inputArea,u.column());
         u.pad(sites,0,14,6);
+        siteLine=block(sites,u.row());
         platform(R.drawable.ic_douyin,"抖音");
         platform(R.drawable.ic_bilibili,"哔哩哔哩");
+        if (u.compact()) { u.gap(sites,8); siteLine=block(sites,u.row()); }
         platform(R.drawable.ic_xiaohongshu,"小红书");
         platform(R.drawable.ic_wechat,"视频号");
     }
 
     private void platform(int res,String name) {
-        if (sites.getChildCount()>0) sites.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-        ImageView iv=add(sites,u.image(res),u.dp(18),u.dp(18));
+        if (siteLine.getChildCount()>0) siteLine.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        ImageView iv=add(siteLine,u.image(res),u.dp(18),u.dp(18));
         if (res==R.drawable.ic_xiaohongshu) iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        u.gap(sites,5);
-        TextView tv=add(sites,u.single(name,12,u.sub,false),WRAP,WRAP);
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,Math.min(13,Math.max(11,getResources().getConfiguration().screenWidthDp/30f)));
+        u.gap(siteLine,5);
+        add(siteLine,u.single(name,12,u.sub,false),WRAP,WRAP);
     }
 
     private void replace(String value) {
@@ -167,12 +172,47 @@ public final class MainActivity extends Activity {
         } catch (RuntimeException e) { u.toast("无法读取分享内容。"); return; }
         setIntent(new Intent(this,MainActivity.class));
         if (s.transfer!=null) {
-            s.queued=text;
-            u.toast("链接已收到，当前下载结束后可选择解析。");
+            try {
+                String url=Media.link(text);
+                if (s.queued.contains(url)) { u.toast("这条分享已在待处理列表中。"); return; }
+                if (s.queued.size()>=12) { u.toast("待处理分享已满，未添加这条链接。"); return; }
+                s.queued.add(url);
+                showPending();
+                u.toast("已收到第 "+s.queued.size()+" 条分享，当前任务结束后可选择。");
+            } catch (Media.Problem e) { u.toast(e.getMessage()); }
             return;
         }
-        s.queued="";
         accept(text);
+    }
+
+    private void showPending() {
+        pending.removeAllViews();
+        if (s.queued.isEmpty()) return;
+        u.gap(pending,14);
+        String title="待处理分享（"+s.queued.size()+"）";
+        if (s.transfer!=null || s.parsing) {
+            block(pending,u.label(title,14,u.sub,false));
+            return;
+        }
+        block(pending,u.button(title,R.drawable.ic_link,false,v->{
+            java.util.ArrayList<String> links=new java.util.ArrayList<>(s.queued);
+            String[] labels=new String[links.size()];
+            for (int i=0;i<labels.length;i++) {
+                android.net.Uri uri=android.net.Uri.parse(links.get(i));
+                String name=uri.getLastPathSegment(), part=uri.getQueryParameter("p");
+                labels[i]=(i+1)+"　"+uri.getHost()+"\n"+Media.clean(name,60)
+                        +(part!=null && part.matches("[0-9]{1,6}") ? " · 第 "+part+" P" : "");
+            }
+            new AlertDialog.Builder(this).setTitle("选择一条分享")
+                .setItems(labels,(d,i)->{
+                    if (s.transfer==null && s.queued.remove(links.get(i))) accept(links.get(i));
+                }).setNegativeButton("返回",null)
+                .setNeutralButton("清空列表",(d,w)->new AlertDialog.Builder(this).setTitle("清空待处理分享？")
+                    .setMessage("仅移除收到的链接，已保存的视频不会被删除。")
+                    .setNegativeButton("取消",null).setPositiveButton("清空",(x,y)->{
+                        s.queued.removeAll(links); showPending();
+                    }).show()).show();
+        }));
     }
 
     private void accept(String text) {
@@ -213,6 +253,15 @@ public final class MainActivity extends Activity {
         super.onStart(); s.listener=render;
         if (!input.getText().toString().equals(s.text)) { internal=true; input.setText(s.text); internal=false; }
         loadHistory(); render();
+        History.Saved last=s.saved;
+        if (last!=null) Session.thumbnails.execute(()->{
+            History.Availability state=History.check(getApplicationContext(),last,null);
+            if (state!=History.Availability.READY) Session.main.post(()->{
+                if (s.listener==render && s.saved==last && s.transfer==null) {
+                    replace(""); render(); u.toast(History.unavailable(state));
+                }
+            });
+        });
     }
 
     @Override protected void onStop() {
@@ -224,8 +273,12 @@ public final class MainActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         boolean busy=s.transfer!=null;
         if (busy && current==s.transfer && progress!=null) { progressUI(); return; }
-        if (current!=null && !busy) loadHistory();
+        if (current!=null && !busy) {
+            loadHistory();
+            if (s.saved!=null) scroll.post(()->scroll.scrollTo(0,0));
+        }
         current=s.transfer;
+        showPending();
         boolean blank=s.text.trim().isEmpty();
         boolean found=s.result!=null;
         boolean showInput=!found;
@@ -252,12 +305,6 @@ public final class MainActivity extends Activity {
         } else if (!s.error.isEmpty()) {
             u.gap(panel,18); error();
         }
-        if (!busy && !s.queued.isEmpty()) {
-            String q=s.queued;
-            u.gap(panel,14);
-            block(panel,u.button("使用刚收到的分享",R.drawable.ic_link,false,v->{s.queued=""; accept(q);}));
-            block(panel,u.link("忽略这条分享",v->{s.queued=""; displayed=null; render();}));
-        }
     }
 
     private void error() {
@@ -273,10 +320,11 @@ public final class MainActivity extends Activity {
     private void details() {
         Media m=s.result;
         displayed=m; displayedSelection=s.selection;
-        LinearLayout top=block(panel,u.row());
-        grow(top,u.heading(s.saved!=null?"下载完成":current!=null?"当前下载":"视频预览"));
+        LinearLayout top=block(panel,u.compact()?u.column():u.row());
+        TextView heading=u.heading(s.saved!=null?"下载完成":current!=null?"当前下载":"视频预览");
+        if (u.compact()) block(top,heading); else grow(top,heading);
         if (current==null) {
-            add(top,u.link(s.saved!=null?"继续下载其他视频":"换个链接",v->{
+            add(top,u.link(s.saved!=null?(u.compact()?"继续下载":"继续下载其他视频"):"换个链接",v->{
                 replace(""); render(); scroll.smoothScrollTo(0,0);
             }),WRAP,WRAP);
         }
@@ -306,15 +354,21 @@ public final class MainActivity extends Activity {
         u.gap(panel,18);
         if (s.saved!=null) {
             History.Saved done=s.saved;
-            TextView ok=block(panel,u.label("已保存到相册  ·  "+Media.size(done.bytes),15,u.primary,true));
+            TextView ok=block(panel,u.label("已保存到相册"+(u.compact()?"":"  ·  "+Media.size(done.bytes)),15,u.primary,true));
             ok.setCompoundDrawables(u.glyph(R.drawable.ic_check,u.primary,19),null,null,null);
             ok.setCompoundDrawablePadding(u.dp(6));
             u.gap(panel,7);
+            if (u.compact()) block(panel,u.label(Media.size(done.bytes),13,u.sub,false));
             block(panel,u.label(Media.DESTINATION+"/"+done.name,13,u.sub,false));
             u.gap(panel,18);
-            LinearLayout row=block(panel,u.row());
-            grow(row,u.button("分享",R.drawable.ic_share,false,v->u.share(done)));
-            u.gap(row,12); grow(row,u.button("播放视频",R.drawable.ic_play,true,v->u.play(done)));
+            Button share=u.button("分享",R.drawable.ic_share,false,v->u.share(done));
+            Button openVideo=u.button("播放视频",R.drawable.ic_play,true,v->u.play(done));
+            if (u.compact()) {
+                block(panel,openVideo); u.gap(panel,10); block(panel,share);
+            } else {
+                LinearLayout row=block(panel,u.row());
+                grow(row,share); u.gap(row,12); grow(row,openVideo);
+            }
             u.gap(panel,12);
             block(panel,u.link("查看下载记录",v->history()));
             return;
@@ -336,7 +390,7 @@ public final class MainActivity extends Activity {
         if (!s.error.isEmpty()) { u.gap(panel,12); error(); }
         if (!s.notice.isEmpty()) { u.gap(panel,12); block(panel,u.label(s.notice,14,u.sub,false)); }
         u.gap(panel,15);
-        Button download=block(panel,u.button(s.error.isEmpty()?"保存到相册":"重试下载",R.drawable.ic_download,true,v->startDownload()));
+        Button download=block(panel,u.button(s.canRename()?"改名并保存":s.error.isEmpty()?"保存到相册":"重试下载",R.drawable.ic_download,true,v->startDownload()));
         download.setMinimumHeight(u.dp(54));
         u.gap(panel,11);
         TextView hint=block(panel,u.label(Media.DY.equals(m.site)?"保存平台提供的版本，可能含有水印。":"保存位置  ·  "+Media.DESTINATION,13,u.sub,false));
@@ -368,18 +422,31 @@ public final class MainActivity extends Activity {
         String[] labels=new String[m.formats.size()];
         for (int i=0;i<labels.length;i++) labels[i]=m.formats.get(i).display();
         new AlertDialog.Builder(this).setTitle("选择清晰度").setSingleChoiceItems(labels,s.selection,(d,i)->{
-            if (s.result==m && s.transfer==null) { s.selection=i; s.error=""; s.notice=""; render(); }
+            if (s.result==m && s.transfer==null && i!=s.selection) {
+                s.discardReadyFile(); s.selection=i; s.error=""; s.notice=""; render();
+            }
             d.dismiss();
         }).setNegativeButton("取消",null).show();
     }
 
     private void startDownload() {
+        if (s.canRename()) {
+            Media previous=s.result;
+            EditText name=new EditText(this);
+            name.setSingleLine(); name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(54)});
+            name.setText(Media.filename(previous.title)); name.selectAll();
+            new AlertDialog.Builder(this).setTitle("更换文件名").setView(name)
+                    .setNegativeButton("取消",null).setPositiveButton("保存到相册",(d,w)->{
+                        if (s.canRename() && s.result==previous) s.download(this,Media.filename(name.getText().toString()));
+                    }).show();
+            return;
+        }
         if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
                 && !getSharedPreferences("local",0).getBoolean("notificationPrompt",false)) {
             getSharedPreferences("local",0).edit().putBoolean("notificationPrompt",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},81);
         }
-        s.download(this);
+        s.download(this,null);
     }
 
     private void downloadState() {
@@ -390,10 +457,14 @@ public final class MainActivity extends Activity {
         u.gap(panel,8);
         amount=block(panel,u.label("",13,u.sub,false));
         u.gap(panel,15);
-        LinearLayout buttons=block(panel,u.row());
-        stop=grow(buttons,u.button("取消下载",0,false,v->cancelDialog()));
-        u.gap(buttons,12);
-        pause=grow(buttons,u.button("暂停",0,true,v->{ if (s.transfer!=null) s.transfer.toggle(); }));
+        stop=u.button("取消下载",0,false,v->cancelDialog());
+        pause=u.button("暂停",0,true,v->{ if (s.transfer!=null) s.transfer.toggle(); });
+        if (u.compact()) {
+            block(panel,pause); u.gap(panel,10); block(panel,stop);
+        } else {
+            LinearLayout buttons=block(panel,u.row());
+            grow(buttons,stop); u.gap(buttons,12); grow(buttons,pause);
+        }
         progressUI();
     }
 
@@ -424,7 +495,11 @@ public final class MainActivity extends Activity {
         grow(heading,u.heading("最近下载"));
         List<History.Saved> entries=History.list(this);
         if (!entries.isEmpty()) {
-            add(heading,u.link("查看全部",v->history()),WRAP,WRAP); u.history(recents,entries,3);
+            add(heading,u.link("查看全部",v->history()),WRAP,WRAP);
+            for (int i=0;i<Math.min(3,entries.size());i++) {
+                Ui.HistoryRow row=u.new HistoryRow(this::loadHistory);
+                row.bind(entries.get(i)); block(recents,row);
+            }
         } else {
             u.gap(recents,14);
             add(recents,u.emptyArtwork(),FILL,u.dp(105));
@@ -450,7 +525,7 @@ public final class MainActivity extends Activity {
 
     private void options() {
         String[] items={"下载记录","保存位置与使用说明","平台登录","清除应用内登录状态","源码与开源许可"};
-        new AlertDialog.Builder(this).setTitle("视频下载器  ·  Android 1.0.0")
+        new AlertDialog.Builder(this).setTitle("视频下载器  ·  Android 1.0.1")
                 .setItems(items,(d,i)->{
                     if (i==0) history();
                     if (i==1) usage();

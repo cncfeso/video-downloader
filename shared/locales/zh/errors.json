@@ -24,6 +24,8 @@
   },
   "media": {
     "invalidUrl": "请粘贴有效的 http 或 https 媒体链接",
+    "multipleUrls": "发现多条不同链接，请只保留一个视频地址。",
+    "directVideo": "原视频",
     "unsupportedUrl": "链接格式不受支持",
     "nothingFound": "没有找到可下载内容",
     "item": "媒体 {{index}}",

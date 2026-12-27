@@ -247,7 +247,10 @@ final class Resolver {
             while (n<bytes.length && (count=r.input().read(bytes,n,bytes.length-n))>0) n+=count;
             if (n < 12 || bytes[4]!='f' || bytes[5]!='t' || bytes[6]!='y' || bytes[7]!='p')
                 throw new Media.Problem("这个地址没有返回 MP4 视频。请用支持的平台分享链接或 HTTPS 视频直链。");
-            media.formats.add(new Media.Variant("原视频  ·  MP4",raw,r.total()));
+            Media.Variant direct=new Media.Variant("原视频  ·  MP4",raw,r.total());
+            direct.exactBytes=direct.bytes;
+            direct.validator=r.validator();
+            media.formats.add(direct);
         }
         return media;
     }

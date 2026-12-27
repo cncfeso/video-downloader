@@ -32,7 +32,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
+import android.os.CancellationSignal;
 import java.util.Locale;
 
 class Ui {
@@ -205,32 +205,107 @@ class Ui {
         a.startActivity(new Intent(a,PlayerActivity.class).setData(item.uri).putExtra("title",item.name));
     }
 
-    void history(LinearLayout parent, List<History.Saved> records, int limit) {
-        for (int i=0;i<Math.min(limit,records.size());i++) {
-            History.Saved item=records.get(i);
-            LinearLayout line=block(parent,row());
-            line.setBackground(tap(Color.TRANSPARENT,12,0)); pad(line,0,10,10);
-            line.setOnClickListener(v->play(item));
-            ImageView cover=add(line,image(R.drawable.ic_film),dp(74),dp(54));
-            cover.setBackground(box(pale,9,0)); cover.setColorFilter(sub);
-            cover.setClipToOutline(true); pad(cover,17,14,14);
-            Session.background.execute(()->{
+    boolean compact() {
+        Configuration config=a.getResources().getConfiguration();
+        return config.screenWidthDp<360 || config.fontScale>1.25f ||
+                config.screenWidthDp<390 && config.fontScale>1.1f;
+    }
+
+    void removeRecord(History.Saved item, Runnable refresh) {
+        new android.app.AlertDialog.Builder(a).setTitle("移除这条记录？")
+            .setMessage(item.name+"\n只移除下载记录，相册文件会保留。")
+            .setNegativeButton("取消",null)
+            .setPositiveButton("移除记录",(d,w)->{ History.remove(a,item); refresh.run(); }).show();
+    }
+
+    // One instance per visible row. Each binding owns the provider query and thumbnail request.
+    final class HistoryRow extends LinearLayout {
+        final ImageView cover;
+        final TextView title,meta;
+        final ImageButton action;
+        final Runnable refresh;
+        private History.Saved item;
+        private CancellationSignal signal;
+
+        HistoryRow(Runnable refresh) {
+            super(a);
+            this.refresh=refresh;
+            setGravity(Gravity.CENTER_VERTICAL);
+            setBackground(tap(Color.TRANSPARENT,12,0)); pad(this,0,10,10);
+            cover=add(this,image(R.drawable.ic_film),dp(compact()?50:74),dp(54));
+            cover.setBackground(box(pale,9,0)); cover.setClipToOutline(true);
+            gap(this,12);
+            LinearLayout text=grow(this,column());
+            title=block(text,single("",15,ink,true));
+            gap(text,5);
+            meta=block(text,label("",12,sub,false));
+            meta.setMaxLines(2); meta.setEllipsize(TextUtils.TruncateAt.END);
+            action=add(this,icon(R.drawable.ic_share,"分享",v->{}),dp(48),dp(48));
+            setOnLongClickListener(v->{ removeRecord(item,refresh); return true; });
+        }
+
+        void bind(History.Saved saved) {
+            cancel();
+            item=saved;
+            title.setText(saved.name.replaceFirst("(?i)\\.mp4$",""));
+            meta.setText("正在检查文件…"); meta.setTextColor(sub);
+            setOnClickListener(null); setClickable(false);
+            action.setVisibility(INVISIBLE); action.setOnClickListener(null);
+            cover.setImageResource(R.drawable.ic_film);
+            cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            cover.setColorFilter(sub); pad(cover,12,14,14);
+            if (isAttachedToWindow()) load();
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (signal==null && item!=null) load();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            cancel(); super.onDetachedFromWindow();
+        }
+
+        void cancel() {
+            if (signal!=null) { signal.cancel(); signal=null; }
+        }
+
+        private void load() {
+            History.Saved saved=item;
+            CancellationSignal task=new CancellationSignal();
+            signal=task;
+            Size size=new Size(dp(92),dp(64));
+            Session.thumbnails.execute(()->{
+                if (task.isCanceled()) return;
+                History.Availability state=History.check(a,saved,task);
+                Session.main.post(()->{
+                    if (signal!=task || a.isDestroyed()) return;
+                    action.setVisibility(VISIBLE);
+                    if (state==History.Availability.READY) {
+                        String date=new SimpleDateFormat("M月d日 HH:mm",Locale.CHINA).format(new Date(saved.time));
+                        meta.setText(date+"  ·  "+Media.size(saved.bytes)); meta.setTextColor(sub);
+                        setOnClickListener(v->play(saved));
+                        action.setImageDrawable(glyph(R.drawable.ic_share,ink,23));
+                        action.setContentDescription("分享 "+saved.name);
+                        action.setOnClickListener(v->share(saved));
+                    } else {
+                        meta.setText(History.unavailable(state)); meta.setTextColor(warning);
+                        action.setImageDrawable(glyph(R.drawable.ic_close,warning,20));
+                        action.setContentDescription("移除记录 "+saved.name);
+                        action.setOnClickListener(v->removeRecord(saved,refresh));
+                        setOnClickListener(v->removeRecord(saved,refresh));
+                    }
+                });
+                if (task.isCanceled() || state!=History.Availability.READY) return;
                 try {
-                    Bitmap b=a.getContentResolver().loadThumbnail(item.uri,new Size(dp(128),dp(86)),null);
+                    Bitmap bitmap=a.getContentResolver().loadThumbnail(saved.uri,size,task);
                     Session.main.post(()->{
-                        if (a.isDestroyed() || b==null) return;
-                        cover.setPadding(0,0,0,0); cover.clearColorFilter(); cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        cover.setImageBitmap(b);
+                        if (signal!=task || a.isDestroyed() || bitmap==null) return;
+                        cover.setPadding(0,0,0,0); cover.clearColorFilter();
+                        cover.setScaleType(ImageView.ScaleType.CENTER_CROP); cover.setImageBitmap(bitmap);
                     });
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) { /* Keep the film icon when no thumbnail exists. */ }
             });
-            gap(line,12);
-            LinearLayout title=grow(line,column());
-            block(title,single(item.name.replaceFirst("\\.mp4$",""),15,ink,true));
-            gap(title,5);
-            String date=new SimpleDateFormat("M月d日 HH:mm",Locale.CHINA).format(new Date(item.time));
-            block(title,single(date+"  ·  "+Media.size(item.bytes),12,sub,false));
-            add(line,icon(R.drawable.ic_share,"分享 "+item.name,v->share(item)),dp(48),dp(48));
         }
     }
 

@@ -13,9 +13,13 @@ final class Session {
     static final Handler main=new Handler(Looper.getMainLooper());
     static final ExecutorService background=Executors.newFixedThreadPool(3);
     static final ExecutorService storage=Executors.newSingleThreadExecutor();
+    static final ExecutorService thumbnails=Executors.newFixedThreadPool(2);
 
     Runnable listener;
-    String text="", error="", site="", queued="";
+    String text="", error="", site="";
+    final java.util.ArrayList<String> queued=new java.util.ArrayList<>();
+    private java.io.File readyFile;
+    private Context app;
     boolean parsing, initialized;
     int selection;
     String notice="";
@@ -28,7 +32,7 @@ final class Session {
     void initialize(Context context) {
         if (initialized) return;
         initialized=true;
-        Context app=context.getApplicationContext();
+        app=context.getApplicationContext();
         storage.execute(() -> {
             Transfer.clearFiles(app);
             History.cleanup(app);
@@ -39,6 +43,7 @@ final class Session {
 
     void reset() {
         if (transfer!=null) return;
+        discardReadyFile();
         if (parsingNet!=null) parsingNet.cancel();
         sequence++; parsing=false; parsingNet=null;
         result=null; saved=null; selection=0;
@@ -82,10 +87,19 @@ final class Session {
         });
     }
 
-    void download(Context c) {
+    boolean canRename() { return readyFile!=null; }
+    void discardReadyFile() {
+        if (readyFile!=null) {
+            readyFile=null;
+            storage.execute(()->Transfer.clearFiles(app));
+        }
+    }
+
+    void download(Context c, String newName) {
         if (transfer!=null || result==null || selection<0 || selection>=result.formats.size()) return;
         saved=null; notice=""; error="";
         transfer=new Transfer(c,result,result.formats.get(selection));
+        transfer.readyFile=readyFile; transfer.saveAs=newName;
         update();
         try { c.startForegroundService(new Intent(c,DownloadService.class)); }
         catch (RuntimeException e) {
@@ -97,6 +111,8 @@ final class Session {
     void finish(Transfer task, History.Saved file, String message) {
         if (transfer!=task) return;
         transfer=null;
+        readyFile=task.readyFile;
+        if (task.cancelled) discardReadyFile();
         saved=file;
         error=""; notice="";
         if (file==null) {

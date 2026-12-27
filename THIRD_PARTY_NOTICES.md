@@ -6,6 +6,10 @@ are distributed under AGPL-3.0-only. The original simplified Windows interface w
 The 1.1.0 changes on 2026-12-19 unify the macOS and Windows source trees,
 improve progress updates, retry handling and file publication, and trim the
 desktop distribution.
+The 1.1.1 changes on 2026-12-27 add media integrity checks, link selection,
+compatibility with video streams of unknown dimensions and local history controls.
+The Android 1.0.1 release on the same date updates HLS handling, MP4 validation,
+media remuxing, file naming, shared links and the local history interface.
 The installed `resources/distribution` directory contains the license, notices,
 and `CorrespondingSource.zip` with the modified code and build scripts.
 

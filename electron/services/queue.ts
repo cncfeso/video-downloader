@@ -536,7 +536,7 @@ export class Queue {
         // account's entitlement is not going to change while the client counts.
         const denied = asAccessDenied(error)
         if (job.stage === 'burn') job.burnRestartRequired = true
-        job.status = 'failed'; job.error = denied ? denied.message : redact(String(error)); this.log(job, job.error)
+        job.status = 'failed'; job.error = denied ? denied.message : redact(error instanceof Error ? error.message : String(error)); this.log(job, job.error)
         job.wall = denied?.wall ?? (error instanceof LoginRequired ? 'login' : undefined)
         // A protocol or local path failure cannot be repaired by downloading again.
         const localFailure = error instanceof EngineProtocolError || error instanceof UnavailableVideoFormat || isFileFailure(error)
@@ -686,6 +686,14 @@ export class Queue {
       }
       if (request) {
         const output = await this.engine.request<{ files: string[]; originalFiles?: string[]; processedFiles?: string[] }>(request, signal, onEvent).catch(error => {
+          const reason = String(error)
+          const segmented = request.manifest || /\.m3u8(?:[?#]|$)/i.test(request.url || '') ||
+            request.info?.formats?.some(format => format.format_id === selected?.id && format.protocol?.includes('m3u8'))
+          if (/Invalid HLS fragment \d+/i.test(reason))
+            throw new Error('视频片段内容不完整，已停止保存。请稍后重试。')
+          if (/fragment \d+ not found|unable to download fragment|giving up after \d+ retries.*fragment/is.test(reason) ||
+            (segmented && /giving up after \d+ retries/i.test(reason)))
+            throw new Error('部分视频片段未能下载，已保留进度。请稍后重试。')
           if (strictFormat && /requested format is not available/i.test(String(error))) throw new UnavailableVideoFormat(i18n.t('queue:errors.videoFormatChanged'))
           throw error
         })
@@ -697,6 +705,18 @@ export class Queue {
         job.files = [...new Set([...job.files, ...output.files])]
         job.originalFiles = [...new Set([...(job.originalFiles || []), ...(output.originalFiles || []).filter(file => output.files.includes(file))])]
         job.processedFiles = [...new Set([...(job.processedFiles || []), ...(output.processedFiles || []).filter(file => output.files.includes(file))])]
+      }
+      if (strictFormat && job.workMode === 'download' && !job.audioOnly && job.namingVersion === 2) {
+        const video = job.files.find(owns)
+        if (!video || !/^media[.-]/.test(path.basename(video))) throw new EngineProtocolError(i18n.t('queue:errors.pathMismatch'))
+        try { await this.engine.verifyVideo(video, signal) }
+        catch {
+          signal.throwIfAborted()
+          // Drop only this unverified staging file. Otherwise the engine reuses it on every retry.
+          await rm(video, { force: true })
+          job.files = job.files.filter(file => file !== video)
+          throw new UnavailableVideoFormat('没有读到完整的视频轨道，已停止保存。请重新解析或换个清晰度。')
+        }
       }
       completedBytes = (await Promise.all(job.files.map(file => stat(file)))).reduce((sum, file) => sum + file.size, 0)
       progress(1)

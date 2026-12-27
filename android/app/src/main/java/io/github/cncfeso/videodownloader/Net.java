@@ -115,6 +115,12 @@ final class Net {
             return -1;
         }
 
+        String validator() {
+            String etag=connection.getHeaderField("ETag");
+            if (etag!=null && !etag.startsWith("W/") && !etag.isEmpty()) return etag;
+            return connection.getHeaderField("Last-Modified");
+        }
+
         @Override public void close() {
             connection.disconnect();
             if (stream != null) try { stream.close(); } catch (IOException ignored) {}

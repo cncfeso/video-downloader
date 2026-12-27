@@ -44,7 +44,8 @@ static int open_source(Input *src, const char *name, int ts, int want_video, int
     }
     if (want_video && src->video < 0) return -1;
     if (want_audio && src->audio < 0) {
-        if (!ts) return -1;
+        /* A separate audio input must have sound. A muxed input may be silent. */
+        if (!want_video) return -1;
         for (unsigned int i = 0; i < src->file->nb_streams; i++)
             if (src->file->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) return -1;
     }
@@ -70,10 +71,10 @@ static int advance(Input *s) {
     for (;;) {
         av_packet_unref(p);
         int r = av_read_frame(s->file, p);
-        if (r == AVERROR_EOF) return 0;
+        if (r == AVERROR_EOF) return s->file->pb && s->file->pb->error < 0 ? -1 : 0;
         if (r < 0) return -1;
         if (p->stream_index != s->video && p->stream_index != s->audio) continue;
-        if ((p->flags & AV_PKT_FLAG_CORRUPT) ||
+        if (p->size <= 0 || (p->flags & AV_PKT_FLAG_CORRUPT) ||
             av_packet_get_side_data(p, AV_PKT_DATA_ENCRYPTION_INFO, NULL) != NULL) return -1;
         AVRational tb = s->file->streams[p->stream_index]->time_base;
         int64_t start = av_rescale_q(s->origin, AV_TIME_BASE_Q, tb);
@@ -95,12 +96,12 @@ static void release_input(Input *s) {
 }
 
 static int run(JNIEnv *env, jobject state, jmethodID check,
-               const char *picture, const char *sound, const char *destination) {
+               const char *picture, const char *sound, const char *destination, int ts) {
     Input v = {0}, a = {0};
     AVFormatContext *out = NULL;
     int status = -1;
     int split = sound != NULL;
-    if (open_source(&v,picture,!split,1,!split) < 0) goto cleanup;
+    if (open_source(&v,picture,ts,1,!split) < 0) goto cleanup;
     if (split && open_source(&a,sound,0,0,1) < 0) goto cleanup;
     if (avformat_alloc_output_context2(&out,NULL,"mp4",destination) < 0 || !out) goto cleanup;
     AVStream *video = new_track(out,&v,v.video);
@@ -144,7 +145,8 @@ cleanup:
 }
 
 JNIEXPORT jint JNICALL Java_io_github_cncfeso_media_NativeMux_remux(
-        JNIEnv *env, jclass type, jstring video, jstring audio, jstring output, jobject task) {
+        JNIEnv *env, jclass type, jstring video, jstring audio, jstring output, jobject task,
+        jboolean transport_stream) {
     if (!video || !output || !task) return -1;
     jclass control = (*env)->GetObjectClass(env,task);
     if (!control) return -1;
@@ -155,7 +157,7 @@ JNIEXPORT jint JNICALL Java_io_github_cncfeso_media_NativeMux_remux(
     const char *a = audio ? (*env)->GetStringUTFChars(env,audio,NULL) : NULL;
     if (audio && !a) { (*env)->ReleaseStringUTFChars(env,video,v); return -1; }
     const char *target = (*env)->GetStringUTFChars(env,output,NULL);
-    int code = target ? run(env,task,check,v,a,target) : -1;
+    int code = target ? run(env,task,check,v,a,target,transport_stream) : -1;
     if (target) (*env)->ReleaseStringUTFChars(env,output,target);
     if (a) (*env)->ReleaseStringUTFChars(env,audio,a);
     (*env)->ReleaseStringUTFChars(env,video,v);

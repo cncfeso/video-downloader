@@ -10,6 +10,7 @@ final class Hls {
     final List<String> parts = new ArrayList<>();
     boolean mp4;
     double seconds;
+    int wholeSecondDurations;
 
     private static String resolve(String base, String part) throws Exception {
         return Net.check(new URL(Net.check(base),part).toString()).toString();
@@ -67,7 +68,7 @@ final class Hls {
 
     private static Hls parse(String base, String[] lines) throws Exception {
         Hls playlist = new Hls();
-        boolean complete=false;
+        boolean complete=false, pendingDuration=false;
         for (String raw : lines) {
             String line = raw.trim();
             if (line.isEmpty()) continue;
@@ -83,15 +84,26 @@ final class Hls {
                     throw new Media.Problem("暂不支持多段初始化或字节范围播放列表。");
                 playlist.mp4=true; playlist.parts.add(resolve(base,address));
             } else if (line.startsWith("#EXTINF:")) {
-                String s=Resolver.find(line,"#EXTINF:([\\d.]+)");
-                try { playlist.seconds+=Double.parseDouble(s); } catch (NumberFormatException ignored) {}
-            } else if (line.startsWith("#EXT-X-ENDLIST")) { complete=true; break; }
+                if (pendingDuration) throw new Media.Problem("播放列表缺少视频片段，已停止保存。");
+                String s=Resolver.find(line,"^#EXTINF:([0-9]+(?:\\.[0-9]+)?)(?:,|$)");
+                double duration;
+                try { duration=Double.parseDouble(s); }
+                catch (NumberFormatException e) { throw new Media.Problem("播放列表中的片段时长无效。"); }
+                if (!(duration>0) || !Double.isFinite(duration)) throw new Media.Problem("播放列表中的片段时长无效。");
+                if (s.indexOf('.')<0) playlist.wholeSecondDurations++;
+                playlist.seconds+=duration;
+                pendingDuration=true;
+            // RFC 8216 §4.3.3.4 permits this tag anywhere in a media playlist.
+            } else if (line.equals("#EXT-X-ENDLIST")) { complete=true; }
             else if (!line.startsWith("#")) {
                 if (playlist.parts.size()>=5000) throw new Media.Problem("播放列表过长，请选择较短的作品。");
+                if (!pendingDuration) throw new Media.Problem("播放列表缺少片段时长，请重新解析。");
+                pendingDuration=false;
                 playlist.parts.add(resolve(base,line));
             }
         }
         if (!complete) throw new Media.Problem("暂不支持直播，请选择已结束的点播视频。");
+        if (pendingDuration) throw new Media.Problem("播放列表缺少最后一个片段，已停止保存。");
         if (playlist.parts.size() <= (playlist.mp4 ? 1 : 0)) throw new Media.Problem("播放列表里没有视频片段。");
         return playlist;
     }

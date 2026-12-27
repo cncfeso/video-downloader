@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.CancellationSignal;
 import android.provider.MediaStore;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -63,6 +64,29 @@ final class History {
 
     static synchronized void clear(Context c) { prefs(c).edit().remove(HISTORY).apply(); }
 
+    static synchronized void remove(Context c, Saved item) {
+        JSONArray entries=new JSONArray();
+        try {
+            for (Saved record : list(c))
+                if (!record.uri.equals(item.uri)) entries.put(record.json());
+            prefs(c).edit().putString(HISTORY,entries.toString()).apply();
+        } catch (JSONException ignored) {}
+    }
+
+    enum Availability { READY, MISSING, INACCESSIBLE }
+
+    static Availability check(Context c, Saved item, CancellationSignal signal) {
+        try (android.content.res.AssetFileDescriptor data=c.getContentResolver()
+                .openAssetFileDescriptor(item.uri,"r",signal)) {
+            return data==null ? Availability.INACCESSIBLE : Availability.READY;
+        } catch (java.io.FileNotFoundException e) { return Availability.MISSING; }
+        catch (RuntimeException | IOException e) { return Availability.INACCESSIBLE; }
+    }
+
+    static String unavailable(Availability state) {
+        return state==Availability.MISSING ? "文件已移动或删除" : "暂时无法访问，检查文件权限";
+    }
+
     private static synchronized void add(Context c, Saved saved) {
         try {
             JSONArray array=new JSONArray().put(saved.json());
@@ -93,9 +117,33 @@ final class History {
         return fallback;
     }
 
+    static final class NameConflict extends Media.Problem {
+        NameConflict() { super("相册中存在同名文件，请换个名称保存，无需重新下载。"); }
+    }
+
+    private static boolean collision(Throwable error) {
+        for (int depth=0;error!=null && depth<6;depth++,error=error.getCause()) {
+            String message=String.valueOf(error.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (message.contains("unique file") || message.contains("eexist") ||
+                    message.contains("unique constraint failed") || error instanceof java.nio.file.FileAlreadyExistsException)
+                return true;
+        }
+        return false;
+    }
+
     static Saved publish(Context context, File file, Media media, Transfer job) throws Exception {
+        String stem=Media.filename(job.saveAs==null ? media.title : job.saveAs);
+        for (int attempt=0;attempt<3;attempt++) {
+            job.checkpoint();
+            String suffix=attempt==0 ? "" : "-"+Long.toString(System.currentTimeMillis(),36)+"-"+attempt;
+            try { return publishAs(context,file,media,job,stem+suffix+".mp4"); }
+            catch (Exception e) { if (!collision(e)) throw e; }
+        }
+        throw new NameConflict();
+    }
+
+    private static Saved publishAs(Context context, File file, Media media, Transfer job, String name) throws Exception {
         ContentResolver resolver=context.getContentResolver();
-        String name=Media.filename(media.title)+".mp4";
         ContentValues values=new ContentValues();
         values.put(MediaStore.Video.Media.DISPLAY_NAME,name);
         values.put(MediaStore.Video.Media.RELATIVE_PATH,Media.DESTINATION+"/");

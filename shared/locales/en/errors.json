@@ -24,6 +24,8 @@
   },
   "media": {
     "invalidUrl": "Paste a valid http or https media link",
+    "multipleUrls": "Multiple links found. Keep only one video address.",
+    "directVideo": "Source video",
     "unsupportedUrl": "Unsupported link format",
     "nothingFound": "Nothing to download was found",
     "item": "Media {{index}}",

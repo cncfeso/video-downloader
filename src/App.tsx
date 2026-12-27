@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowDown, ClipboardPaste, Film, FolderOpen, Play, RotateCcw, X } from 'lucide-react'
+import { ArrowDown, ClipboardPaste, Film, FolderOpen, Play, RotateCcw, ShieldCheck, X } from 'lucide-react'
 import type { DesktopState, Command, CommandInput, Format, Job, JobFile, Settings } from '../shared/contracts'
 import type { SubscriptionCandidate } from '../shared/subscriptions'
 import { version } from '../package.json'
@@ -48,6 +48,10 @@ export default function App() {
   const [playbackFailure, setPlaybackFailure] = useState<string>()
   const prompted = useRef('')
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const privacy = useRef<HTMLDialogElement>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [privacyMessage, setPrivacyMessage] = useState('')
+  const [savingHistory, setSavingHistory] = useState<boolean>()
 
   const send: Send = useCallback(async (command, data) => {
     setError('')
@@ -107,7 +111,14 @@ export default function App() {
   }
 
   function submit(value: string) {
-    const text = value.trim().slice(0, 8192)
+    const text = value.trim()
+    if (text.length > 8192) {
+      closePreview()
+      setInput(''); setSubmitted('')
+      if (state?.parse.status === 'parsing') void send('media:cancel', null)
+      setError('文案过长，请只复制一个视频地址。')
+      return
+    }
     if (!text) return
     if (text === submitted && state?.parse.status === 'parsing') { setInput(text); return }
     setState(previous => previous && { ...previous, preview: undefined, parse: { status: 'parsing' } })
@@ -154,8 +165,43 @@ export default function App() {
       <header className="app-masthead">
         <img className="app-icon" src="./tray.png" alt="" />
         <div><h1>视频下载器</h1><p>粘贴分享链接，预览并保存视频</p></div>
-        <span className="app-version">V{version}</span>
+        <div className="app-actions">
+          <span className="app-version">V{version}</span>
+          <button className="privacy-button" aria-label="隐私设置" title="隐私设置" type="button" disabled={!state}
+            onClick={() => { setConfirmClear(false); setPrivacyMessage(''); privacy.current?.showModal() }}>
+            <ShieldCheck size={19} />
+          </button>
+        </div>
       </header>
+
+      <dialog ref={privacy} className="privacy-dialog" aria-labelledby="privacy-title">
+        <div className="section-line">
+          <h2 id="privacy-title">隐私设置</h2>
+          <button type="button" className="privacy-button" aria-label="关闭隐私设置" onClick={() => privacy.current?.close()}><X size={18} /></button>
+        </div>
+        <label className="privacy-choice">
+          <input type="checkbox" disabled={savingHistory !== undefined} checked={savingHistory ?? state?.settings.keepHistory ?? false} onChange={async event => {
+            const enabled = event.target.checked
+            setSavingHistory(enabled)
+            setConfirmClear(false)
+            const ok = await send('history:toggle', { enabled })
+            setSavingHistory(undefined)
+            setPrivacyMessage(ok ? enabled ? '已开启解析记录。' : '已停止记录。之前的记录可以单独清空。' : '设置保存失败，请重试。')
+          }} />
+          保存解析记录
+        </label>
+        <p>仅在本机保留最近 50 条记录。记录只包含站点、可识别的作品编号、数量和时间，不保存临时链接参数或封面地址。</p>
+        <div className="privacy-clear">
+          <span>已有 {state?.historyCount ?? 0} 条记录</span>
+          <button type="button" className="tool-button" disabled={!state?.historyCount} onClick={async () => {
+            if (!confirmClear) { setConfirmClear(true); setPrivacyMessage('只清空解析记录，保留下载任务和文件。'); return }
+            const ok = await send('history:clear', null)
+            setPrivacyMessage(ok ? '解析记录已清空。' : '清空失败，请重试。')
+            setConfirmClear(false)
+          }}>{confirmClear ? '确认清空' : '清空记录'}</button>
+        </div>
+        <p className="privacy-status" role="status">{privacyMessage}</p>
+      </dialog>
 
       <form className="share-form" onSubmit={event => { event.preventDefault(); submit(input) }}>
         <label htmlFor="media-url">分享链接</label>
@@ -205,13 +251,15 @@ export default function App() {
           <div className="section-line"><h2>下载视频</h2>{result && <span className="platform-badge">{platformNames[result.platform] || result.platform}</span>}</div>
           {item && result ? <>
             <h3 className="video-title" title={item.title}>{item.title}</h3>
+            {selected && item.wall !== 'purchase' && item.wall !== 'encrypted' ? <>
             <label className="select-field">清晰度
-              <select aria-label="清晰度" disabled={!selected} value={selected?.id || ''} onChange={event => { setApproved(''); setChoice({ result: result.id, format: event.target.value }) }}>
-                {formats.length ? formats.map(format => <option key={format.id} value={format.id}>{formatOption(format)}</option>) : <option value="">暂未返回可下载的清晰度</option>}
+              <select aria-label="清晰度" value={selected.id} onChange={event => { setApproved(''); setChoice({ result: result.id, format: event.target.value }) }}>
+                {formats.map(format => <option key={format.id} value={format.id}>{formatOption(format)}</option>)}
               </select>
             </label>
             {hasConfirmation && <p className="download-note" role="status">{selected?.source === 'watermarked' ? '这个来源带有水印。' : '这个来源的水印状态未确认。'}再点一次可保存当前版本。</p>}
-            <button className="tool-button primary download-button" type="button" onClick={() => void download()} disabled={busy || !selected || item.wall === 'purchase' || item.wall === 'encrypted'}><ArrowDown size={19} />{hasConfirmation ? '确认下载' : '下载'}</button>
+            <button className="tool-button primary download-button" type="button" onClick={() => void download()} disabled={busy}><ArrowDown size={19} />{hasConfirmation ? '确认下载' : '下载'}</button>
+            </> : <p className="muted-copy" role="status">{item.wall === 'encrypted' ? '无法下载加密视频。' : item.wall === 'purchase' ? '该视频需要购买，无法直接下载。' : '没有可下载的视频流，请检查作品权限或重新解析链接。'}</p>}
           </> : <p className="muted-copy">{result ? '这条分享没有可下载的视频。' : '解析完成后，可在这里选择清晰度。'}</p>}
         </div>
       </section>

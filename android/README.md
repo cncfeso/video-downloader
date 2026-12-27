@@ -1,6 +1,6 @@
-# 视频下载器 · 安卓版 1.0.0
+# 视频下载器 · 安卓版 1.0.1
 
-[下载 APK · 2.66 MB](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.0/VideoDownloader-1.0.0-android.apk)　[GitHub 发布页](https://github.com/cncfeso/video-downloader/releases/tag/android-v1.0.0)　[Windows 与 Mac 版](../README.md)
+[下载 APK · 2.68 MB](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.1/VideoDownloader-1.0.1-android.apk)　[GitHub 发布页](https://github.com/cncfeso/video-downloader/releases/tag/android-v1.0.1)　[Windows 与 Mac 版](../README.md)
 
 Android 10 及以上手机和平板使用同一份安装包。可以直接在手机上解析、预览、保存和分享单条视频，无需连接电脑。
 
@@ -10,19 +10,25 @@ Android 10 及以上手机和平板使用同一份安装包。可以直接在手
 
 ## 安装
 
-1. 用手机浏览器打开上方下载链接。文件名是 `VideoDownloader-1.0.0-android.apk`。
+已经安装 1.0.0 的用户可以直接覆盖升级。请先等当前下载结束，保留原来的应用和相册文件。
+
+1. 用手机浏览器打开上方下载链接。文件名是 `VideoDownloader-1.0.1-android.apk`。
 2. 在系统下载列表中点开 APK。确认来源是本仓库后，按手机提示完成安装。如果提示安装来源受限，只为当前使用的浏览器或文件管理器临时允许安装，用完可以关闭。
 3. 如果系统提示文件已损坏、签名冲突或存在风险，请停下并检查下载来源和校验值。不要关闭系统安全防护。
 
 ## 下载第一条视频
 
-1. 在视频的分享菜单点「复制链接」，打开本应用，点「粘贴并解析」。整段分享文案可以直接使用，一次保留一个视频链接。
+1. 在视频的分享菜单点「复制链接」，打开本应用，点「粘贴并解析」。整段分享文案可以直接使用，一次保留一个视频链接。同一地址重复出现会自动合并，多个不同地址需要先删到只剩一条。
 2. 也可以在其他应用里点「分享」，选「视频下载器」。常见平台的分享链接会自动解析，普通视频直链需要再点「解析链接」。
 3. 核对标题和封面，点播放按钮预览。部分分轨视频预览只有画面，保存时会合并声音。清晰度一栏有下拉箭头时，可以切换档位。
-4. 点「保存到相册」。文件保存在手机内部存储的 **Movies/视频下载器**。同名文件由系统自动编号。
+4. 点「保存到相册」。文件保存在手机内部存储的 **Movies/视频下载器**。同名文件自动编号，编号用尽时应用会换一个后缀。如果仍有冲突，可以改名后重试保存，无需重新下载。
 5. 保存后可以直接播放或通过系统分享菜单发送文件。首页可查看最近下载，点右上角设置可以查看全部记录或清除应用内登录状态。
 
 第一次下载时，系统可能询问是否允许发送通知。拒绝通知也能保存视频。下载期间可以暂停、继续或取消。网络中断时自动重试两次，支持范围请求并能确认文件未更改时，从已有进度继续。进程被系统终止或手机重启后，未完成的下载需要重新开始。
+
+- **连续分享**　下载中收到的新分享会按顺序留在「待处理分享」中，最多暂存 12 条不同地址。点开后可以自己选择下一条，也能清空。只在当前进程内暂存，不会自动下载。
+- **文件检查**　写入相册前会检查视频轨道、文件结构和时长。遇到缺段、文件变化或不完整的媒体时，请重新获取链接。网络临时故障可以自动重试。
+- **整理记录**　文件已移动或删除时，相应记录会标明状态并隐藏分享入口。可点移除按钮，或在全部记录中长按一条记录，确认后只删除这一条记录。
 
 ## 来源和使用范围
 
@@ -45,7 +51,7 @@ Android 10 及以上手机和平板使用同一份安装包。可以直接在手
 
 ## 签名与源码
 
-[下载校验清单](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.0/SHA256SUMS.txt)　[验证记录](../docs/test-links.md#android-100)　[构建说明](BUILDING.md)　[许可说明](NOTICE.md)
+[下载校验清单](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.1/SHA256SUMS.txt)　[验证记录](../docs/test-links.md#android-101)　[构建说明](BUILDING.md)　[许可说明](NOTICE.md)
 
 安装包名为 `io.github.cncfeso.videodownloader`。本项目自行签名并通过 GitHub 分发。后续覆盖升级需要使用同一签名证书。
 

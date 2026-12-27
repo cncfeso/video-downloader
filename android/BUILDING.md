@@ -17,10 +17,10 @@
 cd android
 bash native/build.sh
 python build.py
-adb install -r out/VideoDownloader-1.0.0-android-local.apk
+adb install -r out/VideoDownloader-1.0.1-android-local.apk
 ```
 
-`native/build.sh` 默认构建 arm64-v8a、armeabi-v7a、x86_64 和 x86，也可以在开发时只构建所需架构，例如 `bash native/build.sh arm64-v8a`。它使用 FFmpeg 8.1.4，仅读取本地媒体文件，重封装为 MP4。AAC 解码器用于识别流信息，写入时直接复制原始压缩数据。m3u8 的解析和下载由 Java 端完成。
+`native/build.sh` 默认构建 arm64-v8a、armeabi-v7a、x86_64 和 x86，也可以在开发时只构建所需架构，例如 `bash native/build.sh arm64-v8a`。它使用 FFmpeg 8.1.4，仅读取本地媒体文件，重封装为 MP4。AAC 解码器用于识别流信息，写入时直接复制原始压缩数据。m3u8 的解析和下载由 Java 端完成。重封装时区分 MPEG-TS 和分片 MP4，按输入格式处理音频帧。保存之前由 Java 端检查容器结构、轨道和时间范围。
 
 脚本优先使用对应源码包中的 `android/vendor/ffmpeg-8.1.4.tar.xz`。从 Git 仓库构建且没有本地归档时，脚本从 [FFmpeg 官网](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) 获取同一份源代码并验证 SHA-256。可以设置 `MEDIA_BUILD_DIR` 指定缓存目录，默认使用 `android/out/native`。切换 NDK 或修改 FFmpeg 配置时请使用新的空缓存目录。修改或替换 FFmpeg 后，可使用同一构建脚本重新链接，修改归档时应相应更新脚本内的校验值。
 
@@ -39,7 +39,7 @@ adb install -r out/VideoDownloader-1.0.0-android-local.apk
 ```bash
 bash native/build.sh
 python build.py --release
-apksigner verify --verbose --print-certs out/VideoDownloader-1.0.0-android.apk
+apksigner verify --verbose --print-certs out/VideoDownloader-1.0.1-android.apk
 ```
 
 发布版要求四种架构的库齐全。签名校验参见 [apksigner 文档](https://developer.android.com/tools/apksigner)。签名私钥和本机数据均不包含在源码包中。应用源码适用仓库的 [AGPL-3.0-only](../LICENSE)，FFmpeg 和其他第三方内容见 [NOTICE.md](NOTICE.md)。

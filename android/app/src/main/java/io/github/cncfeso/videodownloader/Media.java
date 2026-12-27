@@ -14,9 +14,9 @@ final class Media {
     static final String BILI = "哔哩哔哩", DY = "抖音", XHS = "小红书", WX = "微信视频号", DIRECT = "视频直链";
     static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36";
     static final String WEB = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
-    static final String SOURCE = "https://github.com/cncfeso/video-downloader/tree/android-v1.0.0/android";
+    static final String SOURCE = "https://github.com/cncfeso/video-downloader/tree/android-v1.0.1/android";
     static final String DESTINATION = "Movies/视频下载器";
-    private static final Pattern LINK = Pattern.compile("(?i)https?://[^\\s\\u3000\\p{IsHan}<>\\u201c\\u201d\"，。！？；【】（）]+");
+    private static final Pattern LINK = Pattern.compile("(?i)https?://[^\\s\\u3000<>\\u201c\\u201d\"，。！？；【】（）「」《》、]+");
     final String site;
     final List<Variant> formats = new ArrayList<>();
     String title, author = "", cover = "", ref = "", agent = UA;
@@ -35,6 +35,9 @@ final class Media {
         String audio = "";
         String alternate = "", audioAlternate = "";
         long bytes;
+        // Metadata from the actual HTTP representation, never a site's estimated bitrate.
+        long exactBytes;
+        String validator;
         int width, height;
         boolean hls, estimate;
         Variant(String label, String url, long bytes) {
@@ -66,12 +69,28 @@ final class Media {
 
     static String link(String text) throws Problem {
         if (text == null || text.length() > 16384) throw new Problem("请粘贴一段较短的分享文案。");
-        Matcher m = LINK.matcher(text);
-        if (!m.find()) throw new Problem("没找到链接。请从视频的分享菜单复制完整链接。");
-        String first = m.group().replaceAll("[.,!;:、)\\]’》]+$", "");
-        if (m.find() && !m.group().equals(first)) throw new Problem("一次只能解析一条链接，请保留一个视频地址。");
-        if (first.length() > 8192) throw new Problem("链接过长，请重新复制分享链接。");
-        if (first.regionMatches(true, 0, "http://", 0, 7)) first = "https://" + first.substring(7);
+        Matcher m = LINK.matcher(text.replaceAll("(?i)[,;]+(?=https?://)"," "));
+        String first=null;
+        while (m.find()) {
+            String raw=m.group().replaceAll("[.,!;:、)\\]’》]+$", "");
+            if (raw.length()>8192) throw new Problem("链接过长，请重新复制分享链接。");
+            raw="https://"+raw.substring(raw.indexOf("://")+3);
+            // Short-link identifiers and canonical platform paths end before CJK share copy.
+            // Direct URLs can have real Unicode file names or query values.
+            URL parsed=Net.check(raw);
+            if (!DIRECT.equals(site(raw)) && parsed.getQuery()==null)
+                raw=raw.replaceFirst("(?<=/|[a-zA-Z0-9_-])\\p{IsHan}.*$","");
+            parsed=Net.check(raw);
+            String ascii;
+            try {
+                ascii=parsed.toURI().toASCIIString();
+                int end="https://".length()+parsed.getAuthority().length();
+                ascii=ascii.substring(0,end).toLowerCase(Locale.ROOT)+ascii.substring(end);
+            } catch (java.net.URISyntaxException e) { throw new Problem("链接格式有误，请重新复制。"); }
+            if (first!=null && !first.equals(ascii)) throw new Problem("一次只能解析一条链接，请保留一个视频地址。");
+            first=ascii;
+        }
+        if (first==null) throw new Problem("没找到链接。请从视频的分享菜单复制完整链接。");
         return Net.check(first).toString();
     }
 

@@ -87,8 +87,12 @@ function tiersOf(formats: RawFormat[], platform: string, duration?: number): Med
     // Only 'none' says there is no picture.
     if (format.has_drm || format.ext === 'mhtml' || format.vcodec === 'none') continue
     const source = sourceOf(format, platform)
-    if (!format.height && !source) continue
+    const direct = !format.height && !source && !!format.url && /^https?:\/\//i.test(format.url)
+      && !!format.format_id && /^[\w.-]+$/.test(format.format_id)
+      && (/^(?:mp4|m4v|mov|webm|mkv)$/i.test(format.ext || '') || /^m3u8/.test(format.protocol || ''))
+    if (!format.height && !source && !direct) continue
     const name = source === 'original' ? i18n.t('errors:media.originalVideo')
+      : direct ? i18n.t('errors:media.directVideo')
       : format.height ? tierName(format, platform) : i18n.t('errors:media.currentVideo')
     const held = byName.get(name)
     // AVC first, and a video-only stream over one with its audio already muxed in. The muxed ones are
@@ -168,8 +172,14 @@ const SHARED = ['stkn', 'igsh', 'share_token', 'share_source', 'from_tab_name', 
 const SHARED_BY_X = ['s', 't']
 
 export function normalizeUrl(input: string): string {
-  const candidate = input.match(/https?:\/\/[^\s<>"「」【】《》“”‘’，。！？；]+/i)?.[0]?.replace(/[）)]+$/, '')
-  if (!candidate) throw new Error(i18n.t('errors:media.invalidUrl'))
+  const candidates = input.replace(/[,;]+(?=https?:\/\/)/gi, ' ').match(/https?:\/\/[^\s<>"「」【】《》“”‘’，。！？；（）、]+/gi)
+  if (!candidates) throw new Error(i18n.t('errors:media.invalidUrl'))
+  const links = new Set(candidates.map(candidate => canonicalUrl(candidate.replace(/[.,!;:)\]]+$/, ''))))
+  if (links.size !== 1) throw new Error(i18n.t('errors:media.multipleUrls'))
+  return [...links][0]
+}
+
+function canonicalUrl(candidate: string): string {
   const url = new URL(candidate)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(i18n.t('errors:media.unsupportedUrl'))
   // Both the short-drama catalogue and 精选 open a work in a modal. Its numeric id, rather
@@ -178,9 +188,16 @@ export function normalizeUrl(input: string): string {
     const episode = url.searchParams.get('modal_id')
     if (episode && /^\d+$/.test(episode)) return `https://www.douyin.com/video/${episode}`
   }
-  for (const name of [...url.searchParams.keys()]) if (name.startsWith('utm_')) url.searchParams.delete(name)
-  for (const name of SHARED) url.searchParams.delete(name)
-  if (/(^|\.)(x\.com|twitter\.com)$/.test(url.hostname)) for (const name of SHARED_BY_X) url.searchParams.delete(name)
+  // Editing URLSearchParams can also re-encode unrelated signed query parameters. Leave
+  // direct media addresses intact and strip tracking names only on recognized share pages.
+  if (/(^|\.)(bilibili\.com|b23\.tv|douyin\.com|iesdouyin\.com|xiaohongshu\.com|xhslink\.(?:com|cn)|instagram\.com|x\.com|twitter\.com|youtube\.com|youtu\.be|tiktok\.com|weibo\.com|weixin\.qq\.com)$/.test(url.hostname)) {
+    const x = /(^|\.)(x\.com|twitter\.com)$/.test(url.hostname)
+    const query = url.search.slice(1).split('&').filter(pair => {
+      const name = pair.split('=', 1)[0]
+      return !name.startsWith('utm_') && !SHARED.includes(name) && !(x && SHARED_BY_X.includes(name))
+    })
+    url.search = query.join('&')
+  }
   return url.href
 }
 

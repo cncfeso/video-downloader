@@ -91,6 +91,8 @@ def main():
     options = {
         'logger': logger, 'quiet': True, 'no_warnings': False,
         'socket_timeout': request.get('timeout', 30), 'retries': request.get('retries', 3), 'fragment_retries': request.get('retries', 3),
+        # Never silently publish a shorter video after the final fragment retry.
+        'skip_unavailable_fragments': False,
         # Keep file failures distinguishable from network retries in the client.
         'file_access_retries': 0,
         'ratelimit': request.get('speedLimit') or None,
@@ -121,6 +123,9 @@ def main():
                        subtitleslangs=request.get('captionLanguages') or ['en'],
                        subtitlesformat='srt/vtt/best', outtmpl=request['output'])
     if operation in ('download', 'process'):
+        if operation == 'download':
+            from hls_integrity import register
+            register()
         options.update({
             'outtmpl': request['output'], 'continuedl': True, 'overwrites': False,
             # One long-lived connection for a whole file is what gets cut: a 334 MiB download was
