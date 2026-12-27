@@ -51,7 +51,7 @@ def valid_fragment(data, url, first):
         length = len(data) - start
         for stride in (188, 192, 204):
             sync = start + (4 if stride == 192 else 0)
-            if length >= stride and length % stride == 0 and data[sync] == data[sync + length - stride] == 0x47:
+            if length >= stride and length % stride == 0 and not data[sync::stride].strip(b'G'):
                 return True
         return False
     if path.endswith(('.m4s', '.cmfv', '.cmfa')):
@@ -64,6 +64,10 @@ def valid_fragment(data, url, first):
 class CheckedHlsFD(HlsFD):
     def download_and_append_fragments(self, ctx, fragments, info_dict, **kwargs):
         if 'pack_func' not in kwargs and info_dict.get('ext') not in ('vtt', 'webvtt'):
+            # The native parser already skips finished media on resume but can
+            # include EXT-X-MAP again. Do not insert a second moov midstream.
+            completed = ctx.get('fragment_index', 0)
+            fragments = [part for part in fragments if part['frag_index'] > completed]
             addresses = {f['frag_index']: f['url'] for f in fragments}
 
             def check(content, index):
