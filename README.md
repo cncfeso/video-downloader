@@ -1,5 +1,9 @@
 # 视频下载器 · 使用手册
 
+**安卓手机**　[下载 Android 1.0.0 安装包](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.0/VideoDownloader-1.0.0-android.apk) · [手机使用说明和扫码下载](android/README.md) · [安卓发布页](https://github.com/cncfeso/video-downloader/releases/tag/android-v1.0.0)
+
+适用于 Android 10 及以上。可以在手机上直接粘贴分享文案，也可以从其他应用的分享菜单选择「视频下载器」。以下为电脑端说明。
+
 **1.1.0 版 · Windows 与 macOS**　[查看本版全部下载文件](https://github.com/cncfeso/video-downloader/releases/tag/v1.1.0)
 
 复制一条视频分享链接，粘贴到「视频下载器」，就能预览作品、选择清晰度并保存到电脑。支持抖音、哔哩哔哩、小红书和微信视频号。每次处理一个作品。
