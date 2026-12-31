@@ -132,6 +132,7 @@ def write_source_archive(vendor_sources):
                 archive.write(source, f"vendor/ffmpeg/{source.name}", zipfile.ZIP_STORED)
             archive.write(DISTRIBUTION / "FFmpeg-LICENSE.txt", "vendor/ffmpeg/LICENSE.txt")
             archive.write(DISTRIBUTION / "FFmpeg-build.txt", "vendor/ffmpeg/BUILD.txt")
+            archive.write(DISTRIBUTION / "Rust-NOTICES.txt", "dependencies/Rust-NOTICES.txt")
             write_dependency_notices(archive)
         temporary.replace(target)
     finally:
@@ -145,13 +146,14 @@ def main():
     DISTRIBUTION.mkdir(parents=True, exist_ok=True)
     if sys.platform == "darwin":
         vendor_sources = sorted((ROOT / "engine-build/mac-sources").glob("*.tar.*"))
-        if len(vendor_sources) != 2 or not all((ENGINE / tool).is_file() for tool in ("media-engine", "ffmpeg", "ffprobe")):
+        if len(vendor_sources) != 2 or not all((ENGINE / tool).is_file() for tool in ("media-engine", "site-extractor", "ffmpeg", "ffprobe")):
             raise RuntimeError("Build the native engine, FFmpeg and x264 first.")
     else:
         vendor_sources = [prepare_ffmpeg()]
     for name in ("LICENSE", "LICENSING.md", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(ROOT / name, DISTRIBUTION / name)
     shutil.copyfile(ROOT / "README.md", DISTRIBUTION / "视频下载器使用手册.md")
+    subprocess.run([sys.executable, ROOT / "scripts/rust_notices.py", DISTRIBUTION / "Rust-NOTICES.txt"], check=True)
     write_source_archive(vendor_sources)
     print(f"Prepared {sys.platform} distribution files in {DISTRIBUTION}")
 

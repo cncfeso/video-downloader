@@ -42,6 +42,14 @@ jobs:
         with:
           node-version: '24'
       - uses: pnpm/action-setup@v4
+      - name: Install and check the shared Rust engine
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --component rustfmt,clippy
+          export RUSTUP_TOOLCHAIN=1.101.0
+          echo "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
+          rustc -Vv
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Install pinned packages and verify architecture
         run: |
           test "$(node -p 'process.arch')" = "$ARCH"

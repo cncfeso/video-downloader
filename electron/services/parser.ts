@@ -25,7 +25,7 @@ export type ParsePlan = {
 // 'page' and 'group' say which page of which tab is wanted; 'single' asks for the one piece of media
 // the address names and nothing around it, which is what a queued job re-resolving itself wants: its
 // URL is one post out of a listing, and expanding that listing again would download all of it.
-export type ParseOptions = { browserOnly?: boolean; page?: number; group?: string; order?: 'reverse'; single?: boolean; sharedVideo?: boolean; reuse?: boolean; fresh?: boolean }
+export type ParseOptions = { browserOnly?: boolean; page?: number; group?: string; order?: 'reverse'; single?: boolean; sharedVideo?: boolean; normalized?: boolean; reuse?: boolean; fresh?: boolean }
 // How many items of a listing are kept. A collection of several hundred still fits; the cap is there so
 // one parse cannot fill the window with more rows than anyone picks from.
 
@@ -163,10 +163,8 @@ export class Parser {
       // A flat playlist entry carries only 'url'; a fully extracted one carries 'webpage_url'.
       const page = entry?.webpage_url || entry?.original_url || (entry?._type === 'url' ? entry.url : undefined)
       const target = page && page !== parent ? page : undefined
-      // WBI's playback API and Xiaohongshu's synthetic format IDs can differ on a second
-      // extraction. Keep the formats this parse actually resolved for a pinned selection.
-      const pinSource = raw.extractor === 'bilibili-api' || raw.extractor_key === 'BiliBili' || raw.extractor_key === 'XiaoHongShu'
-      const resolvedInfo = !raw.entries && pinSource ? raw : undefined
+      // Keep exact stream identifiers, validators and audio pairing private to this parse.
+      const resolvedInfo = raw.entries ? undefined : raw
       return [item.id, { kind: 'engine', resolvedInfo, request: { ...request, operation: 'download', url: target || request.url, entry: target || !raw.entries ? undefined : Number(item.id) } }]
     })) }
   }
@@ -237,7 +235,9 @@ export class Parser {
 
   // Preserve the positional call contract; the reserved slot accepts no browser profile.
   async parse(input: string, _reserved: undefined, signal: AbortSignal, options: ParseOptions = {}): Promise<ParsePlan> {
-    const normalized = normalizeUrl(input)
+    const normalized = options.normalized ? input : options.sharedVideo
+      ? (await this.engine.request<{ url: string }>({ operation: 'normalize', url: input }, signal)).url
+      : normalizeUrl(input)
     const channels = channelsShareUrl(normalized)
     const resolved = channels || await this.resolve(normalized, signal)
     const address = options.single ? sharedBilibiliVideo(resolved) : resolved

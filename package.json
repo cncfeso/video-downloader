@@ -1,6 +1,6 @@
 {
   "name": "share-video-downloader",
-  "version": "1.1.1",
+  "version": "2.0.0",
   "private": true,
   "description": "A local desktop downloader for shared video links.",
   "license": "AGPL-3.0-only",

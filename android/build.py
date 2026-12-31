@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Android app with JDK 17 and the official Android SDK. No network access."""
+"""Package the Android app with JDK 17, Cargo and the official Android SDK."""
 import argparse
 import os
 import shutil
@@ -40,6 +40,8 @@ def build(work, release):
     shutil.copyfile(root / "NOTICE.md", assets / "NOTICE.txt")
     shutil.copyfile(root / "native/COPYING.LGPLv2.1", assets / "LGPL.txt")
     shutil.copyfile(root / "native/FFmpeg-LICENSE.md", assets / "FFmpeg-LICENSE.txt")
+    run(sys.executable, root.parent / "scripts/rust_notices.py", assets / "Rust-NOTICES.txt",
+        "aarch64-linux-android", "armv7-linux-androideabi", "i686-linux-android", "x86_64-linux-android")
     resources = work / "resources.zip"
     base = work / "base.apk"
     run(aapt, "compile", "--dir", src / "res", "-o", resources)
@@ -65,10 +67,16 @@ def build(work, release):
                 if release:
                     sys.exit(f"Missing {lib}. Run bash native/build.sh first.")
                 continue
-            pack.write(lib, "lib/" + abi + "/" + lib.name, ZIP_DEFLATED)
+            engine = lib.with_name("libvideocore.so")
+            if not engine.exists():
+                if release:
+                    sys.exit(f"Missing {engine}. Run python build_rust.py first.")
+                continue
+            for native in [lib, engine]:
+                pack.write(native, "lib/" + abi + "/" + native.name, ZIP_DEFLATED)
             included += 1
         if not included:
-            sys.exit("Build at least one local ABI with native/build.sh.")
+            sys.exit("Build at least one local ABI with native/build.sh and build_rust.py.")
     aligned = work / "aligned.apk"
     run(tools / ("zipalign" + exe), "-P", "16", "-f", "4", base, aligned)
     apk = work / "app.apk"

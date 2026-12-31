@@ -82,6 +82,8 @@
       "filter": [
         "media-engine",
         "media-engine.exe",
+        "site-extractor",
+        "site-extractor.exe",
         "ffmpeg",
         "ffmpeg.exe",
         "ffprobe",

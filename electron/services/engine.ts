@@ -10,10 +10,10 @@ import type { RawInfo } from './media'
 const log = logger('engine')
 
 export type Cookie = { name: string; value: string; domain: string; path: string; secure: boolean; expires: number }
-export type EngineEvent = { kind: string; code?: string; message?: string; status?: string; downloaded?: number; total?: number; speed?: number; eta?: number; progress?: number; result?: unknown }
+export type EngineEvent = { kind: string; code?: string; retry?: boolean; message?: string; status?: string; downloaded?: number; total?: number; speed?: number; eta?: number; progress?: number; result?: unknown }
 export type EngineRequest = {
   kernelWheel?: string;
-  operation: 'kernel-check' | 'version' | 'extract' | 'download' | 'process' | 'unpack' | 'inspect' | 'audio' | 'embedded-captions' | 'render' | 'captions'; cookies?: Cookie[];
+  split?: boolean; transcode?: boolean; operation: 'preview' | 'preview-files' | 'normalize' | 'kernel-check' | 'version' | 'extract' | 'download' | 'process' | 'unpack' | 'inspect' | 'audio' | 'embedded-captions' | 'render' | 'captions'; cookies?: Cookie[];
   archiveFiles?: string[]; captionFile?: string; captionFiles?: { file: string; language: string }[]; renderMode?: 'soft' | 'burn' | 'video';
   deferProcessing?: boolean; includeSubtitles?: boolean; captionLanguages?: string[]; embedMetadata?: boolean; embedChapters?: boolean;
   workMode?: 'download' | 'edit'; outputFormat?: 'original' | 'mp4' | 'mkv'; outputResolution?: string;
@@ -41,6 +41,7 @@ export function runProcess<T>(executable: string, args: string[], input: unknown
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
     let result: T | undefined
     let error = ''
+    let retryable = false
     let protocolFailure = false
     let failureCode: string | undefined
     let bytes = 0
@@ -69,7 +70,7 @@ export function runProcess<T>(executable: string, args: string[], input: unknown
       try {
         const event = JSON.parse(line) as EngineEvent
         if (event.kind === 'result') result = event.result as T
-        else if (event.kind === 'error') { failureCode = event.code; protocolFailure ||= event.code === 'protocol'; error = redact(event.message || i18n.t('queue:errors.engineFailed')) }
+        else if (event.kind === 'error') { failureCode = event.code; retryable = event.retry === true; protocolFailure ||= event.code === 'protocol'; error = redact(event.message || i18n.t('queue:errors.engineFailed')) }
         else {
           // yt-dlp's own messages. A caller that listens - a download - files them in the job's log,
           // which reaches this file too; progress ticks are left out, there are hundreds of them.
@@ -94,7 +95,7 @@ export function runProcess<T>(executable: string, args: string[], input: unknown
       else if (code !== 0 || result === undefined) {
         log.warn(`失败 ${label} 退出码 ${code} ${took}：${error.slice(-1500)}`)
         const failure = protocolFailure ? new EngineProtocolError(i18n.t('queue:errors.engineProtocol')) : new Error(error || i18n.t('queue:errors.engineExited', { code: String(code) }))
-        if (failureCode) Object.assign(failure, { code: failureCode })
+        Object.assign(failure, { code: failureCode, retryable: retryable || timedOut })
         reject(failure)
       }
       else { log.info(`完成 ${label} ${took}`); resolve(result) }
@@ -131,16 +132,39 @@ export class Engine {
     ], { signal, windowsHide: true, timeout: 30 * 60_000, maxBuffer: 512 * 1024 })
   }
 
-  private get command(): [string, string[]] {
-    const binary = path.join(this.resources, 'engine', process.platform === 'win32' ? 'media-engine.exe' : 'media-engine')
-    if (existsSync(binary)) return [binary, []]
-    const python = path.join(this.root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
-    if (!this.packaged && existsSync(python)) return [python, [path.join(this.root, 'engine/main.py')]]
+  get binary(): string {
+    const name = process.platform === 'win32' ? 'media-engine.exe' : 'media-engine'
+    for (const file of [path.join(this.resources, 'engine', name), ...(!this.packaged ? [path.join(this.root, 'resources/engine', name), path.join(this.root, 'target/release', name)] : [])]) {
+      if (existsSync(file)) return file
+    }
     throw new Error(i18n.t('queue:errors.engineMissing'))
   }
 
-  request<T>(request: EngineRequest, signal?: AbortSignal, onEvent?: (event: EngineEvent) => void): Promise<T> {
-    const [executable, args] = this.command
-    return runProcess<T>(executable, args, { kernelWheel: this.kernelWheel, ...request, locale: this.locale(), ffmpeg: request.operation === 'version' ? undefined : this.ffmpeg, node: process.execPath }, signal, onEvent, ['download', 'process', 'render', 'audio', 'unpack'].includes(request.operation) ? 24 * 60 * 60 * 1000 : ['extract', 'captions'].includes(request.operation) ? 300_000 : 120_000)
+  // Third-party site metadata only. The downloader and all media I/O stay in Rust.
+  private provider<T>(request: EngineRequest, signal?: AbortSignal): Promise<T> {
+    const name = process.platform === 'win32' ? 'site-extractor.exe' : 'site-extractor'
+    const bundled = path.join(this.resources, 'engine', name)
+    const dev = path.join(this.root, 'resources/engine', name)
+    const python = path.join(this.root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+    const program = existsSync(bundled) ? bundled : !this.packaged && existsSync(dev) ? dev : !this.packaged && existsSync(python) ? python : undefined
+    if (!program) return Promise.reject(new Error('平台解析组件不可用，请重新安装。'))
+    return runProcess<T>(program, program === python ? [path.join(this.root, 'engine/extractor.py')] : [],
+      { operation: 'extract', url: request.url, cookies: request.cookies, headers: request.headers, locale: this.locale(), ffmpeg: this.ffmpeg, node: process.execPath }, signal, undefined, 120_000)
+  }
+
+  async request<T>(request: EngineRequest, signal?: AbortSignal, onEvent?: (event: EngineEvent) => void): Promise<T> {
+    const page = request.operation === 'extract' && !request.info && !request.manifest && request.url ? URL.parse(request.url) : null
+    // This metadata provider can identify the platform's explicitly offered original rendition.
+    if (page && /(^|\.)xiaohongshu\.com$/.test(page.hostname)) {
+      try { return await this.provider<T>(request, signal) } catch { signal?.throwIfAborted() }
+    }
+    try {
+      return await runProcess<T>(this.binary, [], { ...request, ffmpeg: this.ffmpeg }, signal, onEvent, request.operation === 'download' ? 86_400_000 : 120_000)
+    } catch (error) {
+      signal?.throwIfAborted()
+      const code = (error as { code?: string }).code
+      if (page && ['not-video', 'login'].includes(code || '') && !/\.(?:mp[34]|m4[av]|mov|mkv|webm|aac|ogg|wav|flac|m3u8)$/i.test(page.pathname)) return this.provider<T>(request, signal)
+      throw error
+    }
   }
 }

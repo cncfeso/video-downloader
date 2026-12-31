@@ -10,6 +10,11 @@ The 1.1.1 changes on 2026-12-27 add media integrity checks, link selection,
 compatibility with video streams of unknown dimensions and local history controls.
 The Android 1.0.1 release on the same date updates HLS handling, MP4 validation,
 media remuxing, file naming, shared links and the local history interface.
+The 2.0.0 revision of 2026-12-31 introduces a common Rust core for desktop and
+Android. Cargo.lock pins the dependencies. Rust-NOTICES.txt contains the
+target-specific package inventory and license texts. Desktop packages retain
+a separate metadata-only yt-dlp adapter. Android uses the platform HTTP stack
+and a JNI bridge and does not distribute the Python adapter.
 The installed `resources/distribution` directory contains the license, notices,
 and `CorrespondingSource.zip` with the modified code and build scripts.
 

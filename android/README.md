@@ -1,18 +1,20 @@
-# 视频下载器 · 安卓版 1.0.1
+# 视频下载器 · 安卓版 2.0.0
 
-[下载 APK · 2.68 MB](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.1/VideoDownloader-1.0.1-android.apk)　[GitHub 发布页](https://github.com/cncfeso/video-downloader/releases/tag/android-v1.0.1)　[Windows 与 Mac 版](../README.md)
+[下载 APK](https://github.com/cncfeso/video-downloader/releases/download/android-v2.0.0/VideoDownloader-2.0.0-android.apk)　[GitHub 发布页](https://github.com/cncfeso/video-downloader/releases/tag/android-v2.0.0)　[Windows 与 Mac 版](https://github.com/cncfeso/video-downloader/blob/v2.0.0/README.md)
 
 Android 10 及以上手机和平板使用同一份安装包。可以直接在手机上解析、预览、保存和分享单条视频，无需连接电脑。
 
 | 手机扫码下载 | 应用首页 |
 | :---: | :---: |
-| <img src="docs/download.png" width="215" alt="扫码从 GitHub 获取安卓安装包"> | <img src="docs/home.png" width="230" alt="视频下载器的分享链接、粘贴并解析、最近下载界面"> |
+| <img src="https://raw.githubusercontent.com/cncfeso/video-downloader/android-v2.0.0/android/docs/download.png" width="215" alt="扫码从 GitHub 获取安卓安装包"> | <img src="https://raw.githubusercontent.com/cncfeso/video-downloader/android-v2.0.0/android/docs/home.png" width="230" alt="视频下载器的分享链接、粘贴并解析、最近下载界面"> |
 
 ## 安装
 
-已经安装 1.0.0 的用户可以直接覆盖升级。请先等当前下载结束，保留原来的应用和相册文件。
+2.0.0 使用与 Windows 和 Mac 相同的 Rust 下载核心。安卓端继续使用原生分享、播放和相册保存功能。
 
-1. 用手机浏览器打开上方下载链接。文件名是 `VideoDownloader-1.0.1-android.apk`。
+已经安装本仓库 1.0.0 或 1.0.1 的用户可以直接覆盖升级。请先等当前下载结束，保留原来的应用和相册文件。
+
+1. 用手机浏览器打开上方下载链接。文件名是 `VideoDownloader-2.0.0-android.apk`。
 2. 在系统下载列表中点开 APK。确认来源是本仓库后，按手机提示完成安装。如果提示安装来源受限，只为当前使用的浏览器或文件管理器临时允许安装，用完可以关闭。
 3. 如果系统提示文件已损坏、签名冲突或存在风险，请停下并检查下载来源和校验值。不要关闭系统安全防护。
 
@@ -51,7 +53,7 @@ Android 10 及以上手机和平板使用同一份安装包。可以直接在手
 
 ## 签名与源码
 
-[下载校验清单](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.1/SHA256SUMS.txt)　[验证记录](../docs/test-links.md#android-101)　[构建说明](BUILDING.md)　[许可说明](NOTICE.md)
+[下载校验清单](https://github.com/cncfeso/video-downloader/releases/download/android-v2.0.0/SHA256SUMS.txt)　[验证记录](https://github.com/cncfeso/video-downloader/blob/android-v2.0.0/docs/test-links.md)　[构建说明](https://github.com/cncfeso/video-downloader/blob/android-v2.0.0/android/BUILDING.md)　[许可说明](https://github.com/cncfeso/video-downloader/blob/android-v2.0.0/android/NOTICE.md)
 
 安装包名为 `io.github.cncfeso.videodownloader`。本项目自行签名并通过 GitHub 分发。后续覆盖升级需要使用同一签名证书。
 

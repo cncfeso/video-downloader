@@ -15,7 +15,7 @@ import { i18n, setLocale } from '../../shared/i18n'
 import { asAccessDenied } from '../services/access'
 import { LoginRequired, VerificationRequired } from '../services/login'
 import { channelsShareUrl, YUANBAO_LOGIN } from '../services/channels'
-import { Queue } from '../services/queue'
+import { NativeTasks } from '../services/native-tasks'
 import { logger, setVerbose } from '../services/log'
 import { clearStalePreviews } from '../services/temporary-files'
 import { NativeNotifications } from '../services/notifications'
@@ -48,13 +48,14 @@ export class Controller {
   private store = new Store(app.getPath('userData'), app.getPath('downloads'), 'zh', this.links)
   private engine = new Engine(app.getAppPath(), process.resourcesPath, app.isPackaged, () => this.store.data.settings.locale)
   private browser = new EmbeddedBrowser(() => this.store.data.settings.locale)
-  private videoPreview = new VideoPreview(this.browser, app.getPath('userData'), () => this.engine.ffmpeg)
+  private videoPreview = new VideoPreview(this.browser, app.getPath('userData'), this.engine)
   // Both go through the browser's own session: an image or a direct file has to be fetched by the same
   // visitor, with the same cookies and headers, that the parse was made by.
   private parser = new Parser(this.engine, this.browser, (url, init) => this.browser.fetch(url, init),
     (url, method, signal) => this.browser.redirect(url, method, signal))
   private plan?: ParsePlan
   private previewing?: ClientState['preview']
+  private normalization = 0
   private parsing?: { address: string; controller: AbortController }
   private parseState: ClientState['parse'] = { status: 'idle' }
   private pendingChannels?: string
@@ -62,7 +63,7 @@ export class Controller {
   private stopping = false
   private tools: ClientState['tools'] = { engine: { available: false, version: '' }, ffmpeg: { available: false, version: '' } }
   private nativeNotifications = new NativeNotifications()
-  private queue = new Queue(this.store, this.engine, (url, init) => this.browser.fetch(url, init), async (job, signal) => {
+  private queue = new NativeTasks(this.store, this.engine, async (job, signal) => {
     const plan = await this.parser.parse(job.url, undefined, signal, {
       browserOnly: job.method === 'browser', single: true, sharedVideo: true, fresh: true,
     })
@@ -73,7 +74,7 @@ export class Controller {
       void this.nativeNotifications.show({ title: i18n.t('desktop:notificationCompleted'), body: job.title },
         () => this.activateWindow?.()).catch(() => {})
     }
-  }, file => shell.trashItem(file))
+  })
 
   constructor(private window: () => BrowserWindow | null, private activateWindow?: () => void) {
     const settings = this.store.data.settings
@@ -92,7 +93,7 @@ export class Controller {
       jobs: job ? [{
         id: job.id, title: job.title, status: job.status, progress: job.progress, wall: job.wall,
         error: job.error && redact(job.error), files: job.status === 'completed' ? filesFor(job) : [],
-        retryAt: this.queue.retryAt(job.id), cleaning: this.queue.isCleaning(job.id),
+        retryAt: job.retryAt || undefined, cleaning: Boolean(job.cleaning),
       }] : [],
       tools: this.tools, parse: this.parseState, preview: this.previewing,
     }
@@ -150,16 +151,15 @@ export class Controller {
     return found
   }
 
-  async restoreTasks(): Promise<void> { await this.store.restoreLinks() }
+  async restoreTasks(): Promise<void> { await this.store.restoreLinks(); await this.queue.restore() }
 
   async initialize(): Promise<void> {
-    // Check bundled tools on demand. Starting a frozen Python process just to
-    // display the window competes with the user's first parse.
     this.queue.pump()
     await clearStalePreviews(app.getPath('userData'))
   }
 
   private cancelParse(): void {
+    this.normalization++
     this.clearPreview()
     this.parsing?.controller.abort()
     this.parsing = undefined
@@ -170,20 +170,22 @@ export class Controller {
   }
 
   private async parse(url: string): Promise<void> {
+    const request = ++this.normalization
     let address: string
-    try { address = normalizeUrl(url) } catch (error) {
+    try { address = await this.queue.normalize(url) } catch (error) {
+      if (request !== this.normalization) return
       this.cancelParse()
       this.parseState = refusal(error, url)
       return
     }
-    if (this.parsing?.address === address) return
+    if (request !== this.normalization || this.parsing?.address === address) return
     this.cancelParse()
     const controller = new AbortController()
     this.parsing = { address, controller }
     this.parseState = { status: 'parsing' }
     this.emit()
     try {
-      const plan = await this.parser.parse(address, undefined, controller.signal, { single: true, sharedVideo: true })
+      const plan = await this.parser.parse(address, undefined, controller.signal, { single: true, sharedVideo: true, normalized: true })
       if (plan.loadFormats) await this.readTiers(plan, controller.signal)
       controller.signal.throwIfAborted()
       this.remember(plan)
@@ -218,21 +220,12 @@ export class Controller {
   }
 
   private async download(raw: unknown): Promise<number> {
-    const { resultId, itemIds, format, kinds } = commandSchemas['media:download'].parse(raw)
+    const selection = commandSchemas['media:download'].parse(raw)
     const plan = this.plan
-    if (!plan || plan.result.id !== resultId) throw new Error(i18n.t('desktop:errors.parseExpired'))
-    const item = plan.catalog.get(itemIds[0])
-    if (itemIds.length !== 1 || item?.kind !== 'video' || kinds.length !== 1 || kinds[0] !== 'video') {
-      throw new Error(i18n.t('desktop:errors.selectionMissing'))
-    }
-    if (item.wall === 'purchase') throw new Error(i18n.t('desktop:errors.needsPurchase'))
-    if (item.wall === 'encrypted') throw new Error('加密视频无法下载。')
-    if (!item.formats.some(entry => entry.id === format && !entry.audioOnly)) throw new Error(i18n.t('desktop:errors.qualityExpired'))
+    if (!plan || plan.result.id !== selection.resultId) throw new Error(i18n.t('desktop:errors.parseExpired'))
     await this.links.prepare(plan.result.url)
     if (this.plan !== plan || this.stopping) throw new Error(i18n.t('desktop:errors.parseExpired'))
-    const current = this.queue.visibleJob
-    if (current && this.queue.active(current)) return 0
-    return this.queue.enqueue(plan, [item], format, false, false, [], { strictFormat: true, includeSubtitles: false })
+    return this.queue.enqueue(plan, selection)
   }
 
   private async jobAction(raw: unknown): Promise<void> {
@@ -240,7 +233,7 @@ export class Controller {
     const job = this.queue.visibleJob
     if (!job || job.id !== id) throw new Error(i18n.t('queue:errors.jobNotFound'))
     if (action === 'cancel' || action === 'retry' || action === 'resume' || action === 'pause') {
-      this.queue.action(id, action)
+      await this.queue.action(id, action)
       return
     }
     if (action !== 'reveal') throw new Error(i18n.t('desktop:errors.unsupportedCommand'))

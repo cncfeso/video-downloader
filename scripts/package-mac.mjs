@@ -14,7 +14,7 @@ if (execFileSync('uname', ['-m'], { encoding: 'utf8' }).trim() !== machine) thro
 run('python3', '-c', "import platform,sys; assert sys.version_info[:2] == (3,12) and platform.machine() == '" + machine + "'")
 if (!process.argv.includes('--prepared-media')) run('python3', 'scripts/build-mac-ffmpeg.py')
 run('pnpm', 'run', 'engine:build')
-for (const tool of ['media-engine', 'ffmpeg', 'ffprobe']) {
+for (const tool of ['media-engine', 'site-extractor', 'ffmpeg', 'ffprobe']) {
   const binary = path.resolve('resources/engine', tool)
   run('lipo', binary, '-verify_arch', machine)
   run('codesign', '--force', '--sign', '-', '--timestamp=none', binary)

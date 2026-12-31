@@ -32,7 +32,7 @@ public final class LoginActivity extends Activity {
             case Media.BILI: home="https://passport.bilibili.com/login"; domains=new String[]{"bilibili.com","geetest.com"}; break;
             case Media.XHS: home="https://www.xiaohongshu.com/explore"; domains=new String[]{"xiaohongshu.com"}; break;
             case Media.DY: home="https://www.douyin.com/"; domains=new String[]{"douyin.com","iesdouyin.com","douyincdn.com"}; break;
-            case Media.WX: home=Channels.YUANBAO; domains=new String[]{"yuanbao.tencent.com","open.weixin.qq.com","login.weixin.qq.com","graph.qq.com","ptlogin2.qq.com","xui.ptlogin2.qq.com"}; break;
+            case Media.WX: home="https://yuanbao.tencent.com/"; domains=new String[]{"yuanbao.tencent.com","open.weixin.qq.com","login.weixin.qq.com","graph.qq.com","ptlogin2.qq.com","xui.ptlogin2.qq.com"}; break;
             default: finish(); return;
         }
         LinearLayout page=u.column();

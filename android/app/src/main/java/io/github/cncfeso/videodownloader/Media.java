@@ -2,48 +2,46 @@ package io.github.cncfeso.videodownloader;
 
 import android.graphics.Bitmap;
 import java.io.IOException;
-import java.net.URL;
+import org.json.JSONObject;
+import org.json.JSONArray;
+import org.json.JSONException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** UI metadata and temporary stream addresses. Never serialize these objects. */
 final class Media {
     static final String BILI = "哔哩哔哩", DY = "抖音", XHS = "小红书", WX = "微信视频号", DIRECT = "视频直链";
     static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36";
     static final String WEB = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
-    static final String SOURCE = "https://github.com/cncfeso/video-downloader/tree/android-v1.0.1/android";
+    static final String SOURCE = "https://github.com/cncfeso/video-downloader/tree/android-v2.0.0/android";
     static final String DESTINATION = "Movies/视频下载器";
-    private static final Pattern LINK = Pattern.compile("(?i)https?://[^\\s\\u3000<>\\u201c\\u201d\"，。！？；【】（）「」《》、]+");
-    final String site;
+    final JSONObject source;
+    final String site, title, author, cover, ref, agent;
+    final long seconds;
     final List<Variant> formats = new ArrayList<>();
-    String title, author = "", cover = "", ref = "", agent = UA;
-    long seconds;
     Bitmap poster;
 
-    Media(String site, String title) {
-        this.site = site;
-        this.title = clean(title, 160);
-        if (this.title.isEmpty()) this.title = site + "视频";
+    Media(JSONObject source) throws JSONException {
+        this.source=source;
+        site=source.getString("site"); title=source.getString("title");
+        author=source.optString("author"); cover=source.optString("cover");
+        ref=source.optString("ref"); agent=source.optString("agent",UA);
+        seconds=Math.round(source.optDouble("seconds",0));
+        JSONArray rows=source.getJSONArray("formats");
+        for (int i=0;i<rows.length();i++) formats.add(new Variant(rows.getJSONObject(i)));
     }
 
-    static class Variant {
-        final String label;
-        final String url;
-        String audio = "";
-        String alternate = "", audioAlternate = "";
-        long bytes;
-        // Metadata from the actual HTTP representation, never a site's estimated bitrate.
-        long exactBytes;
-        String validator;
-        int width, height;
-        boolean hls, estimate;
-        Variant(String label, String url, long bytes) {
-            this.label = label;
-            this.url = url;
-            this.bytes = Math.max(0, bytes);
+    static final class Variant {
+        final String id, label, url, audio;
+        final long bytes;
+        final int width, height;
+        final boolean hls, estimate;
+        Variant(JSONObject source) throws JSONException {
+            id=source.getString("id"); label=source.getString("label"); url=source.getString("url");
+            audio=source.optString("audio"); bytes=source.optLong("bytes");
+            width=source.optInt("width"); height=source.optInt("height");
+            hls=source.optBoolean("hls"); estimate=source.optBoolean("estimate");
         }
         String display() {
             return label + (bytes > 0 ? "  ·  " + (estimate ? "约 " : "") + size(bytes) : "");
@@ -62,53 +60,13 @@ final class Media {
     }
 
     static String filename(String value) {
-        String s = clean(value, 54).replaceAll("[\\\\/:*?\"<>|]", "_")
-                .replaceAll("^\\.+|[ .]+$", "").trim();
-        return s.isEmpty() ? "视频" : s;
+        try { return Core.value("filename",value); }
+        catch (Problem ignored) { return "视频"; }
     }
 
-    static String link(String text) throws Problem {
-        if (text == null || text.length() > 16384) throw new Problem("请粘贴一段较短的分享文案。");
-        Matcher m = LINK.matcher(text.replaceAll("(?i)[,;]+(?=https?://)"," "));
-        String first=null;
-        while (m.find()) {
-            String raw=m.group().replaceAll("[.,!;:、)\\]’》]+$", "");
-            if (raw.length()>8192) throw new Problem("链接过长，请重新复制分享链接。");
-            raw="https://"+raw.substring(raw.indexOf("://")+3);
-            // Short-link identifiers and canonical platform paths end before CJK share copy.
-            // Direct URLs can have real Unicode file names or query values.
-            URL parsed=Net.check(raw);
-            if (!DIRECT.equals(site(raw)) && parsed.getQuery()==null)
-                raw=raw.replaceFirst("(?<=/|[a-zA-Z0-9_-])\\p{IsHan}.*$","");
-            parsed=Net.check(raw);
-            String ascii;
-            try {
-                ascii=parsed.toURI().toASCIIString();
-                int end="https://".length()+parsed.getAuthority().length();
-                ascii=ascii.substring(0,end).toLowerCase(Locale.ROOT)+ascii.substring(end);
-            } catch (java.net.URISyntaxException e) { throw new Problem("链接格式有误，请重新复制。"); }
-            if (first!=null && !first.equals(ascii)) throw new Problem("一次只能解析一条链接，请保留一个视频地址。");
-            first=ascii;
-        }
-        if (first==null) throw new Problem("没找到链接。请从视频的分享菜单复制完整链接。");
-        return Net.check(first).toString();
-    }
-
-    static String site(String url) throws Problem {
-        String h = Net.check(url).getHost();
-        if (Net.host(h, "douyin.com", "iesdouyin.com")) return DY;
-        if (Net.host(h, "b23.tv", "bilibili.com", "bili2233.cn")) return BILI;
-        if (Net.host(h, "xiaohongshu.com", "xhslink.com")) return XHS;
-        if ("weixin.qq.com".equalsIgnoreCase(h) || "channels.weixin.qq.com".equalsIgnoreCase(h)) return WX;
-        return DIRECT;
-    }
-
-    static String shareId(String url) throws Problem {
-        URL u = Net.check(url);
-        if (!"weixin.qq.com".equalsIgnoreCase(u.getHost()) || !u.getPath().matches("/sph/[a-zA-Z0-9_-]{1,128}/?"))
-            throw new Problem("请复制带 weixin.qq.com/sph/ 的视频号分享链接。");
-        return "https://weixin.qq.com" + u.getPath().replaceAll("/$", "");
-    }
+    static String link(String text) throws Problem { return Core.value("link",text); }
+    static String site(String url) throws Problem { return Core.value("site",url); }
+    static String shareId(String url) throws Problem { return Core.value("share",url); }
 
     static String size(long b) {
         if (b >= 1073741824L) return String.format(Locale.ROOT, "%.2f GB", b / 1073741824d);

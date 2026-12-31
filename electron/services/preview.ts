@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { execFile } from 'node:child_process'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { promisify } from 'node:util'
 import type { EmbeddedBrowser } from './browser'
-import type { Cookie } from './engine'
+import type { Cookie, Engine } from './engine'
 import { fetchWithCookies } from './http-download'
 import { logger } from './log'
 import type { RawInfo } from './media'
@@ -19,10 +17,8 @@ type Resource = { remote: Source } | { file: string }
 type PreviewMedia = { url: string; clip: boolean }
 type Operation = { id: string; controller: AbortController; resource?: Resource; task?: Promise<PreviewMedia>; directory?: string }
 
-const execute = promisify(execFile)
 const log = logger('preview')
 const RANGE = /^bytes=(\d*)-(\d*)$/
-const MUX_SECONDS = 24
 const TIMEOUT = 55_000
 const MAX_VIDEO_BYTES = 12 * 1024 * 1024
 const MAX_AUDIO_BYTES = 3 * 1024 * 1024
@@ -125,7 +121,7 @@ export class VideoPreview {
   private active?: Operation
   private pending = new Set<Promise<unknown>>()
 
-  constructor(private browser: EmbeddedBrowser, private directory: string, private ffmpeg: () => string) {}
+  constructor(private browser: EmbeddedBrowser, private directory: string, private engine: Engine) {}
 
   private async fetch(source: Source, method: 'GET' | 'HEAD', signal: AbortSignal, range?: string): Promise<Response> {
     const headers = new Headers(source.headers)
@@ -190,13 +186,7 @@ export class VideoPreview {
     const failed = staged.find(task => task.status === 'rejected')
     if (failed) throw failed.reason
     signal.throwIfAborted()
-    await execute(this.ffmpeg(), [
-      '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-i', picture,
-      ...(audio ? ['-protocol_whitelist', 'file', '-i', sound] : []),
-      '-t', String(MUX_SECONDS), '-map', '0:v:0', '-map', audio ? '1:a:0' : '0:a:0?',
-      ...(transcode ? ['-c:v', 'libx264', '-preset', 'ultrafast', '-vf', 'scale=-2:min(720\\,ih)', '-pix_fmt', 'yuv420p', '-c:a', 'aac'] : ['-c', 'copy']),
-      '-movflags', '+faststart', '-y', output,
-    ], { signal, timeout: 35_000, windowsHide: true, maxBuffer: 256 * 1024 })
+    await this.engine.request({ operation: 'preview-files', output: directory, split: Boolean(audio), transcode }, signal)
     if ((await stat(output)).size < 1_024) throw new Error('没有可播放的预览片段。')
     return output
   }
@@ -207,7 +197,21 @@ export class VideoPreview {
     this.active = operation
     const signal = AbortSignal.any([operation.controller.signal, AbortSignal.timeout(TIMEOUT)])
     const task = (async () => {
-      const selected = streamChoices(await source(signal), platform)
+      const found = await source(signal)
+      signal.throwIfAborted()
+      const info = found.kind === 'engine' ? found.resolvedInfo ?? found.request.info : undefined
+      if (found.kind === 'engine' && info?.extractor === 'rust') {
+        const format = info.formats?.filter(f => f.vcodec !== 'none' && !f.has_drm)
+          .sort((a, b) => dimension(a) - dimension(b))[0]
+        if (!format) throw new Error('视频没有可播放的档位。')
+        const directory = await mkdtemp(path.join(this.directory, 'preview-'))
+        operation.directory = directory
+        await this.engine.request({ ...found.request, operation: 'preview', info, format: format.format_id, output: directory }, signal)
+        signal.throwIfAborted()
+        operation.resource = { file: path.join(directory, 'preview.mp4') }
+        return { url: 'galaxy-media://preview/' + operation.id, clip: true }
+      }
+      const selected = streamChoices(found, platform)
       signal.throwIfAborted()
       operation.resource = selected.audio || selected.transcode
         ? { file: await this.mux(operation, selected.video, selected.audio, Boolean(selected.transcode), signal) }

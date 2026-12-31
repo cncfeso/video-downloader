@@ -46,3 +46,7 @@ engine-build/
 /*.png
 
 engine/__pycache__/
+
+/target/
+/scripts/__pycache__/
+/android/__pycache__/

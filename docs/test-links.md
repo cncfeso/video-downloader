@@ -1,3 +1,33 @@
+# 视频下载器 2.0.0 验证记录
+
+[Windows 与 macOS](https://github.com/cncfeso/video-downloader/releases/tag/v2.0.0) · [Android](https://github.com/cncfeso/video-downloader/releases/tag/android-v2.0.0) · [构建记录](https://github.com/cncfeso/video-downloader/actions/workflows/build.yml) · [实现说明](rust.md)
+
+2026 年 12 月 31 日。验证使用自制的 H.264 测试画面、静音 AAC 声轨和 [MDN CC0 花朵视频](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4)。Windows 与 Android 10、15、16 保存的 MDN 原文件 SHA-256 均为 `0cd83d944a6ca7822b4a8306cecc60a36e859b041f6702c6a1ad9ead78924451`。
+
+## 桌面端回归
+
+| 范围 | 实测结果 |
+| --- | --- |
+| 旧版升级 | 在独立的 Windows 数据目录中用 1.1.1 完成一个文件，再于下一次传输中退出。2.0.0 保留原目录、完成文件和暂停任务。继续后校验值与源文件相同。同名下载另存为 `(2)`，原文件保持不变。 |
+| 输入和预览 | 从真实窗口提交重复、多个不同地址和中文路径。不同地址被拦截，重复链接只处理一次。直链 MP4、TS、分片 MP4 和多档 HLS 的预览能播放。 |
+| 音视频 | 直接下载保留原文件字节。独立视频与 AAC、HLS 独立音轨分别合并，两份成品均可完整解码，画面各 300 帧，音轨时长与画面相差不超过 0.04 秒。 |
+| HLS | 12 秒、640 × 360、25 fps，每 2 秒一段。TS 和 fMP4 各注入缺片、坏片、空片三个故障，六次均阻止不完整文件交付。补回片段后重试，均恢复 300 帧且与对应正常下载校验值相同。另查了字节范围和提前出现的 ENDLIST。 |
+| 失败与恢复 | 拒绝截断文件、长度或 ETag 变化、纯音频列表、直播和加密列表。取消后未生成成品。退出再打开可继续任务，服务器确实收到了非零起点的范围请求。 |
+| 历史和目录 | 关闭历史并清空后重启仍为空。带敏感参数的样例未在状态文件中明文出现。已有硬链接伪装成临时文件时，传输被阻止，原始内容保留。 |
+
+## Android 2.0.0
+
+- 在 Android 10、15 和 16 的 x86_64 模拟器上安装同一份发布签名 APK。在 Android 15 上从 1.0.1 原地升级，首次安装时间、历史记录及旧文件校验值保持不变。再保存同名文件后可在应用内播放。Android 16 拒绝通知权限后也能保存。
+- 四种 ABI 各包含 Rust 和 FFmpeg 封装库。检查了 8 个 ELF 的架构、16 KiB 段对齐、APK 签名和 zipalign。未使用 ARM 真机。
+- 在单独的调试应用中将测试域名定向到本机样片服务，复现 TS、分片 MP4、缺段、坏段、播放列表服务错误、截断和来源变化。遇到一次 503 后恢复的文件与对照样片校验值相同。暂停时进度保持不变，恢复请求从第 1,638,400 字节继续。发布版保留原有 HTTPS 和地址限制。
+- 在电脑和安卓应用中解析哔哩哔哩及抖音公开作品的元数据。没有使用个人账号，未验证小红书、微信视频号登录后的完整下载。
+
+## 现有自动检查
+
+Rust 格式、Clippy、桌面类型检查、构建、lint 和 66 项原有单元测试通过。旧 `test/e2e/e2e.spec.ts` 第 27 行寻找多任务原型的“全部任务”标题，在 1.1.1 和 2.0.0 的单视频界面均会失败。保留旧测试原样。上面的交互记录来自实际单视频窗口和安卓应用，独立于原型测试。
+
+---
+
 # 视频下载器 1.1.1 和 Android 1.0.1 验证记录
 
 [电脑端安装包](https://github.com/cncfeso/video-downloader/releases/tag/v1.1.1) · [安卓安装包](https://github.com/cncfeso/video-downloader/releases/tag/android-v1.0.1) · [电脑使用手册](../README.md) · [安卓使用手册](../android/README.md)

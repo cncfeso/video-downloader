@@ -1,12 +1,14 @@
 # 视频下载器 · 使用手册
 
-**安卓手机**　[下载 Android 1.0.1 安装包](https://github.com/cncfeso/video-downloader/releases/download/android-v1.0.1/VideoDownloader-1.0.1-android.apk) · [手机使用说明和扫码下载](android/README.md) · [安卓发布页](https://github.com/cncfeso/video-downloader/releases/tag/android-v1.0.1)
+**安卓手机**　[下载 Android 2.0.0 安装包](https://github.com/cncfeso/video-downloader/releases/download/android-v2.0.0/VideoDownloader-2.0.0-android.apk) · [手机使用说明和扫码下载](https://github.com/cncfeso/video-downloader/blob/android-v2.0.0/android/README.md) · [安卓发布页](https://github.com/cncfeso/video-downloader/releases/tag/android-v2.0.0)
 
 适用于 Android 10 及以上。可以在手机上直接粘贴分享文案，也可以从其他应用的分享菜单选择「视频下载器」。以下为电脑端说明。
 
-**1.1.1 版 · Windows 与 macOS**　[查看本版全部下载文件](https://github.com/cncfeso/video-downloader/releases/tag/v1.1.1)
+**2.0.0 版 · Windows 与 macOS**　[查看本版全部下载文件](https://github.com/cncfeso/video-downloader/releases/tag/v2.0.0)
 
 复制一条视频分享链接，粘贴到「视频下载器」，就能预览作品、选择清晰度并保存到电脑。支持抖音、哔哩哔哩、小红书和微信视频号。每次处理一个作品。也可以粘贴可直接访问的 MP4 和部分未加密的 HLS 点播链接。
+
+**2.0.0 的变化**　Windows、Mac 和安卓共用 Rust 下载核心。粘贴、登录、预览、选择清晰度和保存的操作沿用旧版。可以查看[核心与平台分工](https://github.com/cncfeso/video-downloader/blob/v2.0.0/docs/rust.md)。
 
 **第一次使用**　[选安装包](#1-下载适合你的版本) → [安装](#2-安装和首次打开) → [下载第一条视频](#3-下载第一条视频)。下载结束后点「打开文件位置」即可找到视频。
 
@@ -14,9 +16,9 @@
 
 | 电脑 | 安装包 | 系统要求 |
 | --- | --- | --- |
-| Mac，Apple 芯片（M 系列） | [下载 Apple 芯片版 · arm64](https://github.com/cncfeso/video-downloader/releases/download/v1.1.1/VideoDownloader-1.1.1-mac-arm64.dmg) | macOS 13 或更高版本 |
-| Mac，Intel 处理器 | [下载 Intel 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v1.1.1/VideoDownloader-1.1.1-mac-x64.dmg) | macOS 13 或更高版本 |
-| Windows，64 位 Intel 或 AMD 处理器 | [下载 Windows 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v1.1.1/VideoDownloader-1.1.1-win-x64.exe) | Windows x64 |
+| Mac，Apple 芯片（M 系列） | [下载 Apple 芯片版 · arm64](https://github.com/cncfeso/video-downloader/releases/download/v2.0.0/VideoDownloader-2.0.0-mac-arm64.dmg) | macOS 13 或更高版本 |
+| Mac，Intel 处理器 | [下载 Intel 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v2.0.0/VideoDownloader-2.0.0-mac-x64.dmg) | macOS 13 或更高版本 |
+| Windows，64 位 Intel 或 AMD 处理器 | [下载 Windows 版 · x64](https://github.com/cncfeso/video-downloader/releases/download/v2.0.0/VideoDownloader-2.0.0-win-x64.exe) | Windows x64 |
 
 **怎么判断 Mac 该选哪一个？** 点屏幕左上角的苹果菜单  →「关于本机」。看到「芯片」和 Apple M 开头的名称，选第一行。看到「处理器」和 Intel 字样，选第二行。也可查看 [Apple 的机型说明](https://support.apple.com/zh-cn/116943)。
 
@@ -24,7 +26,7 @@
 
 ## 2. 安装和首次打开
 
-**从旧版升级**　先让正在下载的视频完成，再彻底退出旧版。用同一账号安装对应平台的新版本，Mac 上复制时选择「替换」。打开后确认右上角显示 `V1.1.1`，再检查窗口底部的保存位置。无需先删除旧设置或已下载的视频。
+**从旧版升级**　先让正在下载的视频完成，再彻底退出旧版。用同一账号安装对应平台的新版本，Mac 上复制时选择「替换」。打开后确认右上角显示 `V2.0.0`，再检查窗口底部的保存位置。无需先删除旧设置或已下载的视频。旧版未完成的任务可以尝试继续，旧临时文件可能无法复用，需要重新下载。
 
 ### Mac
 
@@ -38,16 +40,16 @@ Mac 版采用本地临时签名，未使用 Apple Developer ID 签名，也未�
 
 ### Windows
 
-运行下载的 `VideoDownloader-1.1.1-win-x64.exe`，按安装程序提示操作。安装完成后，从桌面或开始菜单打开「视频下载器」。Windows 安装包未进行数字签名，请核对下载来源。
+运行下载的 `VideoDownloader-2.0.0-win-x64.exe`，按安装程序提示操作。安装完成后，从桌面或开始菜单打开「视频下载器」。Windows 安装包未进行数字签名，请核对下载来源。
 
-两个系统的安装包都已附带解析引擎和媒体处理工具，无需另外安装 Python 或 FFmpeg。
+两个系统的安装包都已附带Rust 下载核心、平台解析组件和媒体处理工具，无需另外安装 Rust、Python 或 FFmpeg。
 
 ## 3. 下载第一条视频
 
 <details>
-<summary>展开查看 1.1.1 主窗口（Windows 示例）</summary>
+<summary>展开查看 2.0.0 主窗口（Windows 示例）</summary>
 
-![粉色箭头旁是版本号，下方是分享链接、预览、下载和保存位置](https://raw.githubusercontent.com/cncfeso/video-downloader/v1.1.1/docs/window.png)
+![粉色箭头旁是版本号，下方是分享链接、预览、下载和保存位置](https://raw.githubusercontent.com/cncfeso/video-downloader/v2.0.0/docs/window.png)
 
 </details>
 
@@ -111,27 +113,27 @@ Mac 版采用本地临时签名，未使用 Apple Developer ID 签名，也未�
 | 下载完成后找不到文件 | 点「打开文件位置」。改过保存位置时，请查看下载当时选定的文件夹。 |
 | Mac 关闭窗口后程序还在运行 | 点 Dock 中的图标重新打开窗口。完全退出请按 `⌘ Q`，建议等下载完成后再退出。 |
 
-[查看本次 14 项修复与实测记录](https://github.com/cncfeso/video-downloader/blob/v1.1.1/docs/test-links.md)
+[查看三端实测记录](https://github.com/cncfeso/video-downloader/blob/v2.0.0/docs/test-links.md)
 
 ## 6. 校验文件与获取源码
 
-三份安装包共用一份 [SHA256SUMS.txt](https://github.com/cncfeso/video-downloader/releases/download/v1.1.1/SHA256SUMS.txt)。
+三份安装包共用一份 [SHA256SUMS.txt](https://github.com/cncfeso/video-downloader/releases/download/v2.0.0/SHA256SUMS.txt)。
 
 **Mac**　在「终端」中输入 `shasum -a 256`，再按一次空格键，把下载好的 DMG 拖入终端窗口，再按回车。将输出的 64 位校验值与文件名对应的记录逐位比较。如果不一致，请勿安装。
 
 Windows 用户可在 PowerShell 中运行下面的命令核对安装包，文件保存在其他位置时请替换路径。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\VideoDownloader-1.1.1-win-x64.exe"
+Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\VideoDownloader-2.0.0-win-x64.exe"
 ```
 
 将输出的 `Hash` 与校验文件中同名 `.exe` 对应的值比较，字母大小写不影响结果。若不一致，请重新下载。
 
-[本版源码](https://github.com/cncfeso/video-downloader/tree/v1.1.1) 及各平台的 `CorrespondingSource` 压缩包均可在 GitHub 查看。安装目录里还附有这份 Markdown 手册、对应源码和第三方许可。
+[本版源码](https://github.com/cncfeso/video-downloader/tree/v2.0.0) 及各平台的 `CorrespondingSource` 压缩包均可在 GitHub 查看。安装目录里还附有这份 Markdown 手册、对应源码和第三方许可。
 
 - **Windows**　在桌面快捷方式上右键选择「打开文件所在的位置」，进入 `resources\distribution`。
 - **Mac**　在「应用程序」中右键点「视频下载器」→「显示包内容」→ `Contents/Resources/distribution`。
 
-从源码构建可查看 [Windows 打包说明](https://github.com/cncfeso/video-downloader/blob/v1.1.1/docs/windows-package.md) 和 [Mac 打包说明](https://github.com/cncfeso/video-downloader/blob/v1.1.1/docs/macos-package.md)。
+从源码构建可查看 [Windows 打包说明](https://github.com/cncfeso/video-downloader/blob/v2.0.0/docs/windows-package.md) 和 [Mac 打包说明](https://github.com/cncfeso/video-downloader/blob/v2.0.0/docs/macos-package.md)。
 
 本软件基于 [Galaxy Downloader 0.8.0](https://github.com/bhwa233/galaxy-downloader-client) 修改，相关源码按 AGPL-3.0-only 分发。请只下载自己创作或获准保存的内容，遵守平台规则。软件不提供绕过付费、访问限制或加密保护的功能。

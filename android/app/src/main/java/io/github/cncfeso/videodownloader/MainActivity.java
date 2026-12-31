@@ -525,7 +525,7 @@ public final class MainActivity extends Activity {
 
     private void options() {
         String[] items={"下载记录","保存位置与使用说明","平台登录","清除应用内登录状态","源码与开源许可"};
-        new AlertDialog.Builder(this).setTitle("视频下载器  ·  Android 1.0.1")
+        new AlertDialog.Builder(this).setTitle("视频下载器  ·  Android 2.0.0")
                 .setItems(items,(d,i)->{
                     if (i==0) history();
                     if (i==1) usage();

@@ -50,6 +50,7 @@ def check_distribution(resources):
     app_version = json.loads((root / "package.json").read_bytes())["version"]
     distribution = resources / "distribution"
     require((distribution / "视频下载器使用手册.md").read_bytes() == (root / "README.md").read_bytes(), "Manual mismatch")
+    require((distribution / "Rust-NOTICES.txt").is_file(), "Missing Rust notices")
     require(not (resources / "engine/fonts").exists(), "Unexpected subtitle fonts")
     with (resources / "app.asar").open("rb") as stream:
         header = stream.read(16)
@@ -60,8 +61,9 @@ def check_distribution(resources):
     require(not any(k.startswith("sherpa-onnx") or k in {"opencc-js", "electron-updater"} for k in packages), "Unused modules found")
     require(set(files["dist-electron"]["files"]) == {"main", "preload"}, "Unexpected entry points")
     with zipfile.ZipFile(distribution / "CorrespondingSource.zip") as source:
-        required = {"engine/main.py", "src/App.tsx", "package.json", "LICENSE", "README.md",
-                    "scripts/verify-package.py", "electron/services/queue.ts", "docs/scaffold-LICENSE"}
+        require(source.read("dependencies/Rust-NOTICES.txt") == (distribution / "Rust-NOTICES.txt").read_bytes(), "Rust notices mismatch")
+        required = {"scripts/rust_notices.py", "rust/main.rs", "rust/transfer.rs", "rust/desktop/session.rs", "Cargo.toml", "Cargo.lock", "engine/extractor.py", "src/App.tsx", "package.json", "LICENSE", "README.md",
+                    "scripts/verify-package.py", "electron/services/native-tasks.ts", "docs/scaffold-LICENSE"}
         require(required.issubset(source.namelist()), "Missing application sources or license")
         require(source.testzip() is None, "Damaged corresponding source archive")
         require(json.loads(source.read("package.json"))["version"] == app_version, "Wrong source version")
@@ -83,7 +85,7 @@ def check_bundle(app):
     host = platform.machine()
     require(host in ("x86_64", "arm64"), f"Unsupported architecture {host}")
     executables = [contents / "MacOS" / info["CFBundleExecutable"]]
-    executables.extend(engine_dir / name for name in ("media-engine", "ffmpeg", "ffprobe"))
+    executables.extend(engine_dir / name for name in ("media-engine", "site-extractor", "ffmpeg", "ffprobe"))
     for binary in executables:
         require(binary.is_file() and os.access(binary, os.X_OK), f"Not executable: {binary}")
         archs = run("lipo", "-archs", binary).split()
@@ -108,10 +110,10 @@ def check_media(engine_dir, temp):
                 return event["result"]
         raise RuntimeError(f"Missing {operation} result: {output[-1500:]}")
 
-    # The frozen engine builds the yt-dlp HTTPS context before returning its version.
     version = engine("version")["version"]
-    require(bool(version), "Empty yt-dlp version")
-    print(f"Bundled yt-dlp {version} and HTTPS context ready", flush=True)
+    require(engine("version")["engine"] == "rust" and version == json.loads((Path(__file__).resolve().parents[1] / "package.json").read_bytes())["version"], "Wrong Rust backend version")
+    provider = json.loads(run(binary("site-extractor"), request={"operation": "version"}))["result"]["version"]
+    print(f"Rust {version}, yt-dlp metadata plugin {provider} and HTTPS context ready", flush=True)
     web = temp / "source"
     web.mkdir()
     sample = web / "sample.mp4"
