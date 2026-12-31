@@ -310,7 +310,7 @@ fn playlist(
             buf,
         )?;
         host.checkpoint()?;
-        media::check_part(&tmp, list.mp4, index == 0, audio, host)?;
+        media::check_part(&tmp, list.mp4, index == 0, audio, host, buf)?;
         let mut part = File::open(&tmp)?;
         let size = part.metadata()?.len();
         let appended = std::io::copy(&mut part, &mut out)?;
@@ -434,6 +434,35 @@ pub fn download(host: &mut dyn Host, m: &Media, v: &Variant, dir: &Path) -> Resu
         }
     }
     host.checkpoint()?;
+    let target = assemble(host, dir, v, list.as_ref()).inspect_err(|error| {
+        // A container can pass the cheap checks and still fail to remux. Once
+        // assembly has failed we cannot assume any completed track is reusable.
+        if (v.hls || v.audio_hls)
+            && !matches!(
+                error.code.as_str(),
+                "interrupted" | "cancelled" | "ENOSPC" | "EACCES"
+            )
+        {
+            let _ = fs::remove_file(dir.join("video.part.playlist"));
+            let _ = fs::remove_file(dir.join("audio.part.playlist"));
+        }
+    })?;
+    host.checkpoint()?;
+    if host.mobile() {
+        host.space(dir, fs::metadata(&target)?.len())?;
+    }
+    Ok(target)
+}
+
+fn assemble(
+    host: &mut dyn Host,
+    dir: &Path,
+    v: &Variant,
+    list: Option<&hls::Playlist>,
+) -> Result<PathBuf> {
+    let video = dir.join("video.part");
+    let audio = dir.join("audio.part");
+    let split = !v.audio.is_empty();
     let ext = match v.ext.as_str() {
         "webm" | "mkv" | "mov" | "m4v" if !v.hls && !split => &v.ext,
         _ => "mp4",
@@ -456,7 +485,13 @@ pub fn download(host: &mut dyn Host, m: &Media, v: &Variant, dir: &Path) -> Resu
             };
         host.space(dir, bytes)?;
         let target = dir.join("complete.mp4");
-        host.call(json!({"op":"combine","video":video,"audio":if split{Some(&audio)}else{None},"output":target,"ts":list.as_ref().is_some_and(|l|!l.mp4)}))?;
+        host.call(json!({
+            "op": "combine",
+            "video": video,
+            "audio": split.then_some(&audio),
+            "output": target,
+            "ts": list.is_some_and(|l| !l.mp4),
+        }))?;
         target
     } else {
         video
@@ -467,18 +502,12 @@ pub fn download(host: &mut dyn Host, m: &Media, v: &Variant, dir: &Path) -> Resu
         media::boxes(&target, media::Kind::Movie, host)?;
     }
     let (seconds, rounded) = list.map(|v| (v.seconds, v.rounded)).unwrap_or_default();
-    if let Err(error) = host.call(
-        json!({"op":"verify","file":target,"audio":split,"seconds":seconds,"rounded":rounded}),
-    ) {
-        if v.hls && error.code != "interrupted" {
-            let _ = fs::remove_file(dir.join("video.part.playlist"));
-            let _ = fs::remove_file(dir.join("audio.part.playlist"));
-        }
-        return Err(error);
-    }
-    host.checkpoint()?;
-    if host.mobile() {
-        host.space(dir, fs::metadata(&target)?.len())?;
-    }
+    host.call(json!({
+        "op": "verify",
+        "file": target,
+        "audio": split,
+        "seconds": seconds,
+        "rounded": rounded,
+    }))?;
     Ok(target)
 }

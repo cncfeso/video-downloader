@@ -74,12 +74,46 @@ pub fn boxes(path: &Path, kind: Kind, host: &mut dyn Host) -> Result<()> {
     }
 }
 
+/// Use only the 188-byte MPEG-TS packet, ignoring extra M2TS timestamps and parity.
+/// A PID carrying elementary streams must keep its PES start code at every unit
+/// boundary. PSI tables and padding have different payloads and are not PES.
+fn transport_packet(packet: &[u8], starts: &mut [u8; 8192]) -> bool {
+    if packet[0] != 0x47 || packet[1] & 0x80 != 0 || packet[3] & 0xc0 != 0 {
+        return false;
+    }
+    let pid = usize::from(u16::from_be_bytes([packet[1], packet[2]]) & 0x1fff);
+    if pid == 0x1fff {
+        return true;
+    }
+    let offset = match (packet[3] >> 4) & 3 {
+        1 => 4,
+        2 => return packet[4] <= 183,
+        3 => 5 + usize::from(packet[4]),
+        _ => return false,
+    };
+    if offset >= packet.len() {
+        return false;
+    }
+    if packet[1] & 0x40 == 0 || offset + 4 > packet.len() || pid < 0x20 {
+        return true;
+    }
+    let payload = &packet[offset..];
+    let pes = payload.starts_with(&[0, 0, 1]) && payload[3] >= 0xbc;
+    let kind = if pes { 1 } else { 2 };
+    if starts[pid] != 0 && starts[pid] != kind {
+        return false;
+    }
+    starts[pid] = kind;
+    true
+}
+
 pub fn check_part(
     path: &Path,
     mp4: bool,
     first: bool,
     audio: bool,
     host: &mut dyn Host,
+    buf: &mut [u8],
 ) -> Result<()> {
     if mp4 {
         return boxes(path, if first { Kind::Init } else { Kind::Fragment }, host);
@@ -122,19 +156,33 @@ pub fn check_part(
     if audio && ((h[0] == 255 && h[1] & 0xe0 == 0xe0) || h == [0x0b, 0x77]) {
         return Ok(());
     }
-    for stride in [188, 192, 204] {
-        if !bytes.is_multiple_of(stride) {
+    // Check every transport packet before committing this fragment. A good first
+    // and last packet can still conceal a broken packet in the middle.
+    for stride in [188_usize, 192, 204] {
+        if !bytes.is_multiple_of(stride as u64) {
             continue;
         }
-        let start = offset + if stride == 192 { 4 } else { 0 };
-        f.seek(SeekFrom::Start(start))?;
-        f.read_exact(&mut h)?;
-        if h[0] != 0x47 {
-            continue;
+        let sync = if stride == 192 { 4 } else { 0 };
+        let capacity = (buf.len() / stride) * stride;
+        if capacity == 0 {
+            return Err(Problem::incomplete());
         }
-        f.seek(SeekFrom::Start(start + bytes - stride))?;
-        f.read_exact(&mut h)?;
-        if h[0] == 0x47 {
+        let mut starts = [0_u8; 8192];
+        let mut remaining = bytes;
+        f.seek(SeekFrom::Start(offset))?;
+        while remaining > 0 {
+            host.checkpoint()?;
+            let n = remaining.min(capacity as u64) as usize;
+            f.read_exact(&mut buf[..n])?;
+            if buf[..n]
+                .chunks_exact(stride)
+                .any(|packet| !transport_packet(&packet[sync..sync + 188], &mut starts))
+            {
+                break;
+            }
+            remaining -= n as u64;
+        }
+        if remaining == 0 {
             return Ok(());
         }
     }

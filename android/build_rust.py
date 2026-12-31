@@ -21,10 +21,13 @@ def build(abis):
         triple = target.replace("armv7-", "armv7a-") + "29"
         env = dict(os.environ)
         env[key + "_LINKER"] = str(tools / ("clang" + suffix))
-        env[key + "_RUSTFLAGS"] = (
-            f"-C link-arg=--target={triple} -C link-arg=-Wl,-z,max-page-size=16384 "
-            "-C link-arg=-Wl,-soname,libvideocore.so -C link-arg=-Wl,-z,relro,-z,now"
-        )
+        # Do not embed the builder's Cargo home or checkout path in panic locations.
+        cargo_home = Path(env.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([
+            "-C", f"link-arg=--target={triple}", "-C", "link-arg=-Wl,-z,max-page-size=16384",
+            "-C", "link-arg=-Wl,-soname,libvideocore.so", "-C", "link-arg=-Wl,-z,relro,-z,now",
+            f"--remap-path-prefix={cargo_home}=/cargo", f"--remap-path-prefix={root.parent}=/source",
+        ])
         subprocess.run(["cargo", "build", "--locked", "--lib", "--release", "--target", target],
                        cwd=root.parent, check=True, env=env)
         dest = root / "out/lib" / abi
